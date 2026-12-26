@@ -1,6 +1,7 @@
 class SoundEffectsManager {
   private enabled: boolean = true;
   private volume: number = 0.5;
+  private audioCtx: AudioContext | null = null;
 
   constructor() {
     if (typeof window !== "undefined") {
@@ -33,9 +34,15 @@ class SoundEffectsManager {
 
   private createAudioContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioContextClass) return null;
-    return new AudioContextClass();
+    if (!this.audioCtx || this.audioCtx.state === "closed") {
+      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioContextClass) return null;
+      this.audioCtx = new AudioContextClass();
+    }
+    if (this.audioCtx.state === "suspended") {
+      this.audioCtx.resume().catch(() => {});
+    }
+    return this.audioCtx;
   }
 
   public playJoinRoom() {
@@ -272,6 +279,72 @@ class SoundEffectsManager {
       otGain.connect(masterGain);
       overtone.start(now + time);
       overtone.stop(now + time + dur * 0.5 + 0.02);
+    });
+  }
+
+  public playWheelTick(pitchRatio: number = 0) {
+    if (!this.enabled) return;
+    const ctx = this.createAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "square";
+    const startFreq = 460 + Math.max(0, Math.min(1, pitchRatio)) * 320;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(160, now + 0.032);
+
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(this.volume * 0.14, now + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.04);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.045);
+  }
+
+  public playWheelFanfare(isPositive: boolean = true) {
+    if (!this.enabled) return;
+    const ctx = this.createAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(0, now);
+    masterGain.gain.linearRampToValueAtTime(this.volume * 0.28, now + 0.015);
+    masterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+    masterGain.connect(ctx.destination);
+
+    // Retro 8-bit square-wave arpeggio
+    const notes = isPositive
+      ? [
+          { freq: 523.25, t: 0.0, d: 0.09 },
+          { freq: 659.25, t: 0.08, d: 0.09 },
+          { freq: 783.99, t: 0.16, d: 0.09 },
+          { freq: 1046.5, t: 0.24, d: 0.22 },
+          { freq: 1318.5, t: 0.36, d: 0.4 },
+        ]
+      : [
+          { freq: 392.0, t: 0.0, d: 0.12 },
+          { freq: 349.23, t: 0.12, d: 0.12 },
+          { freq: 293.66, t: 0.24, d: 0.14 },
+          { freq: 220.0, t: 0.38, d: 0.42 },
+        ];
+
+    notes.forEach(({ freq, t, d }) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "square";
+      osc.frequency.setValueAtTime(freq, now + t);
+      g.gain.setValueAtTime(0.0001, now + t);
+      g.gain.linearRampToValueAtTime(0.28, now + t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + t + d);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(now + t);
+      osc.stop(now + t + d + 0.02);
     });
   }
 }

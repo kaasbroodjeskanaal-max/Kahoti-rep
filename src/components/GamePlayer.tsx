@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { supabase } from "../supabase";
-import { GameSession, Player, Question, checkIsCorrect, getThemeConfig } from "../types";
+import { GameSession, Player, Question, checkIsCorrect, calculateQuestionPoints, getThemeConfig } from "../types";
 import { Check, X, Award, Loader2, Sparkles, LogOut, Clock, Trophy, ChevronUp, ChevronDown, Sliders, GripVertical, Flame, Crown, Medal, Lock, Dices, ListOrdered, Lightbulb, Snowflake, Sun, Palmtree, Ghost, Zap, Gamepad2, Ban, Search, Users, Volume2, VolumeX } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import SnowEffect from "./SnowEffect";
@@ -9,15 +9,20 @@ import confetti from "canvas-confetti";
 import { LuckyWheel } from "./LuckyWheel";
 import { translations } from "../translations";
 import { sfx } from "../soundManager";
+import { toast } from "./Toast";
+import LobbyWaitingStage from "./LobbyWaitingStage";
+import ErrorScreen from "./ErrorScreen";
+import JoinCinematic from "./JoinCinematic";
 
 interface GamePlayerProps {
   lang?: "nl" | "en";
   sessionId: string;
   nickname: string;
   onExit: () => void;
+  onJoinAnother?: () => void;
 }
 
-export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }: GamePlayerProps) {
+export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit, onJoinAnother }: GamePlayerProps) {
   const t = translations[lang];
 
   const { displayName, avatarUrl, isVerified } = parseNicknameAndAvatar(nickname || "");
@@ -33,8 +38,12 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
   const isLoadingRef = React.useRef<boolean>(true);
   const isFetchingQuestionsRef = React.useRef<boolean>(false);
   const isFetchingSessionRef = React.useRef<boolean>(false);
+  const hasConfirmedSelfRef = React.useRef<boolean>(false);
+  const missingSelfCountRef = React.useRef<number>(0);
+  const missingSessionCountRef = React.useRef<number>(0);
   const lastInitializedQuestionIdxRef = React.useRef<number | null>(null);
   const localQuestionStartRef = React.useRef<number | null>(null);
+  const scoreSnapshotRef = React.useRef<{ questionIdx: number; score: number; streak: number } | null>(null);
 
   const updateQuestions = (newQuestions: Question[]) => {
     questionsRef.current = newQuestions;
@@ -49,6 +58,11 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
   const [playerUid, setPlayerUid] = useState<string>("");
   const [playerCountdown, setPlayerCountdown] = useState<number | string>(3);
   const [isKicked, setIsKicked] = useState(false);
+  const [sessionEndedError, setSessionEndedError] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [showGameStartCinematic, setShowGameStartCinematic] = useState(false);
+  const [showGameEndCinematic, setShowGameEndCinematic] = useState(false);
+  const prevSessionStatusRef = React.useRef<string | null>(null);
   const [puzzleItems, setPuzzleItems] = useState<{ originalIndex: number; text: string }[]>([]);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [sliderVal, setSliderVal] = useState<number>(3);
@@ -101,7 +115,7 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
     };
 
     fetchLobbyMusic();
-    const intv = setInterval(fetchLobbyMusic, 1500);
+    const intv = setInterval(fetchLobbyMusic, 4000);
 
     return () => clearInterval(intv);
   }, [sessionId, session?.status]);
@@ -136,6 +150,27 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
       }
     }
   }, [session?.status, selectedPlayerLobbyMusicUrl]);
+
+  // Trigger cinematics when host starts or ends the quiz
+  useEffect(() => {
+    const status = session?.status;
+    if (!status) return;
+    const prev = prevSessionStatusRef.current;
+    if (
+      prev === "lobby" &&
+      (status === "countdown" || status === "question")
+    ) {
+      setShowGameStartCinematic(true);
+    } else if (
+      prev &&
+      prev !== "ended" &&
+      prev !== "lobby" &&
+      status === "ended"
+    ) {
+      setShowGameEndCinematic(true);
+    }
+    prevSessionStatusRef.current = status;
+  }, [session?.status]);
 
   // Clean play on unmount completely
   useEffect(() => {
@@ -311,14 +346,51 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
       const { data: playerData, error: pErr } = playerPayload;
 
       if (sErr || !sessionData) {
-        alert("Plaatsen mislukt: De host heeft deze quizsessie afgesloten of de sessie bestaat niet meer.");
-        onExit();
+        const errMsg = (sErr?.message || "").toLowerCase();
+        const errCode = (sErr as any)?.code || "";
+        const isNotFound = errCode === "PGRST116" || (!sErr && !sessionData);
+        const isTransient =
+          !isNotFound ||
+          errMsg.includes("fetch") ||
+          errMsg.includes("load failed") ||
+          errMsg.includes("network") ||
+          errMsg.includes("timeout") ||
+          errMsg.includes("abort") ||
+          errMsg.includes("anti_ddos");
+
+        if (isTransient) {
+          // Keep current session alive on transient iOS Safari / network / proxy blips
+          setConnectionError(sErr?.message || "Verbinding tijdelijk onderbroken");
+          updateIsLoading(false);
+          return;
+        }
+
+        missingSessionCountRef.current += 1;
+        if (missingSessionCountRef.current >= 3) {
+          setSessionEndedError(true);
+        }
+        updateIsLoading(false);
         return;
+      }
+
+      missingSessionCountRef.current = 0;
+      if (connectionError) {
+        setConnectionError(null);
       }
 
       setSession((prev) => {
         if (prev) {
           if (sessionData.status !== "lobby" && sessionData.current_question_index < prev.currentQuestionIndex) {
+            return prev;
+          }
+          if (
+            prev.status === sessionData.status &&
+            prev.currentQuestionIndex === sessionData.current_question_index &&
+            prev.questionStartTime === sessionData.question_start_time &&
+            prev.questionDuration === sessionData.question_duration &&
+            prev.totalQuestions === sessionData.total_questions &&
+            prev.quizTitle === sessionData.quiz_title
+          ) {
             return prev;
           }
         }
@@ -358,22 +430,43 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
         console.error("Fout tijdens ophalen spelerdata:", pErr);
       }
 
-      if (!isLoadingRef.current && !playerData) {
-        setIsKicked(true);
-        updateIsLoading(false);
-        return;
+      if (playerData) {
+        hasConfirmedSelfRef.current = true;
+        missingSelfCountRef.current = 0;
+      } else if (!pErr && !isLoadingRef.current && hasConfirmedSelfRef.current) {
+        missingSelfCountRef.current += 1;
+        if (missingSelfCountRef.current >= 4) {
+          setIsKicked(true);
+          updateIsLoading(false);
+          return;
+        }
       }
 
       if (playerData) {
-        setSelf({
-          id: playerData.id,
-          nickname: playerData.nickname,
-          score: playerData.score ?? 0,
-          streak: playerData.streak ?? 0,
-          currentAnswerIndex: playerData.current_answer_index,
-          currentAnswerTime: playerData.current_answer_time,
-          isHost: playerData.is_host,
-          joinedAt: playerData.joined_at,
+        setSelf((prev) => {
+          const nextScore = playerData.score ?? 0;
+          const nextStreak = playerData.streak ?? 0;
+          if (
+            prev &&
+            prev.id === playerData.id &&
+            prev.nickname === playerData.nickname &&
+            prev.score === nextScore &&
+            prev.streak === nextStreak &&
+            prev.currentAnswerIndex === playerData.current_answer_index &&
+            prev.currentAnswerTime === playerData.current_answer_time
+          ) {
+            return prev;
+          }
+          return {
+            id: playerData.id,
+            nickname: playerData.nickname,
+            score: nextScore,
+            streak: nextStreak,
+            currentAnswerIndex: playerData.current_answer_index,
+            currentAnswerTime: playerData.current_answer_time,
+            isHost: playerData.is_host,
+            joinedAt: playerData.joined_at,
+          };
         });
         if (playerData.current_answer_index !== null) {
           setHasAnswered(true);
@@ -392,11 +485,15 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
   useEffect(() => {
     if (!sessionId || !playerUid) return;
 
-    fetchSessionAndSelf();
-    const interval = setInterval(fetchSessionAndSelf, 1500);
+    hasConfirmedSelfRef.current = false;
+    missingSelfCountRef.current = 0;
 
+    fetchSessionAndSelf();
+    const interval = setInterval(fetchSessionAndSelf, 2000);
+
+    const channelTopic = `session-player-${sessionId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const realtimeChannel = supabase
-      .channel(`session-player-${sessionId}`)
+      .channel(channelTopic)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "sessions", filter: `id=eq.${sessionId}` },
@@ -406,6 +503,16 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
             setSession((prev) => {
               if (prev) {
                 if (sessionData.status !== "lobby" && sessionData.current_question_index < prev.currentQuestionIndex) {
+                  return prev;
+                }
+                if (
+                  prev.status === sessionData.status &&
+                  prev.currentQuestionIndex === sessionData.current_question_index &&
+                  prev.questionStartTime === sessionData.question_start_time &&
+                  prev.questionDuration === sessionData.question_duration &&
+                  prev.totalQuestions === sessionData.total_questions &&
+                  prev.quizTitle === sessionData.quiz_title
+                ) {
                   return prev;
                 }
               }
@@ -447,17 +554,42 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
         "postgres_changes",
         { event: "*", schema: "public", table: "players", filter: `id=eq.${playerUid}` },
         (payload) => {
-          if (payload.new) {
+          if (payload.eventType === "DELETE") {
+            if (hasConfirmedSelfRef.current) {
+              // Double-check against DB so a stray realtime event never falsely kicks a player
+              fetchSessionAndSelf();
+            }
+            return;
+          }
+          if (payload.new && (payload.new as any).id) {
             const playerData = payload.new as any;
-            setSelf({
-              id: playerData.id,
-              nickname: playerData.nickname,
-              score: playerData.score ?? 0,
-              streak: playerData.streak ?? 0,
-              currentAnswerIndex: playerData.current_answer_index,
-              currentAnswerTime: playerData.current_answer_time,
-              isHost: playerData.is_host,
-              joinedAt: playerData.joined_at,
+            if (playerData.session_id && playerData.session_id !== sessionId) return;
+            hasConfirmedSelfRef.current = true;
+            missingSelfCountRef.current = 0;
+            setSelf((prev) => {
+              const nextScore = playerData.score ?? 0;
+              const nextStreak = playerData.streak ?? 0;
+              if (
+                prev &&
+                prev.id === playerData.id &&
+                prev.nickname === playerData.nickname &&
+                prev.score === nextScore &&
+                prev.streak === nextStreak &&
+                prev.currentAnswerIndex === playerData.current_answer_index &&
+                prev.currentAnswerTime === playerData.current_answer_time
+              ) {
+                return prev;
+              }
+              return {
+                id: playerData.id,
+                nickname: playerData.nickname,
+                score: nextScore,
+                streak: nextStreak,
+                currentAnswerIndex: playerData.current_answer_index,
+                currentAnswerTime: playerData.current_answer_time,
+                isHost: playerData.is_host,
+                joinedAt: playerData.joined_at,
+              };
             });
             if (playerData.current_answer_index !== null) {
               setHasAnswered(true);
@@ -563,11 +695,20 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
     if (!session || !self || !activeQuestion) return;
 
     if (session.status === "show_answer") {
-      const isCorrect = checkIsCorrect(self.currentAnswerIndex, activeQuestion);
-      if (isCorrect) {
-        sfx.playCorrect();
+      if (activeQuestion.questionType === "wheel_spin") {
+        const delta = getPointsEarnedForThisQuestion();
+        if (delta >= 0) {
+          sfx.playCorrect();
+        } else {
+          sfx.playIncorrect();
+        }
       } else {
-        sfx.playIncorrect();
+        const isCorrect = checkIsCorrect(self.currentAnswerIndex, activeQuestion);
+        if (isCorrect) {
+          sfx.playCorrect();
+        } else {
+          sfx.playIncorrect();
+        }
       }
     }
   }, [session?.status, session?.currentQuestionIndex]);
@@ -584,6 +725,12 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
         setHasAnswered(false);
         setSelectedIndices([]);
         setIsCheatingBlocked(false);
+        // Snapshot pre-question score & streak once so show_answer computes the exact delta
+        scoreSnapshotRef.current = {
+          questionIdx: session.currentQuestionIndex,
+          score: self?.score ?? 0,
+          streak: self?.streak ?? 0,
+        };
       }
 
       const currentQ = questions[session.currentQuestionIndex];
@@ -604,6 +751,18 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
       }
     }
   }, [session?.currentQuestionIndex, questions]);
+
+  // Keep snapshot synced with real DB score/streak while question is still open (before host scores show_answer)
+  useEffect(() => {
+    if (!session || !self) return;
+    if (session.status === "lobby" || session.status === "countdown" || session.status === "question") {
+      scoreSnapshotRef.current = {
+        questionIdx: session.currentQuestionIndex,
+        score: self.score ?? 0,
+        streak: self.streak ?? 0,
+      };
+    }
+  }, [session?.status, session?.currentQuestionIndex, self?.score, self?.streak]);
 
   // Setup puzzle shuffling on activeQuestion change
   useEffect(() => {
@@ -781,9 +940,15 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
   const [progressPct, setProgressPct] = useState(100);
   const isAnsweringOpen = session?.status === "question";
 
-  // Anti-cheat: Track tab exits and window unfocus during active questions
+  // Anti-cheat: Track real tab/app exits during active non-wheel quiz questions
   useEffect(() => {
-    if (!session || session.status !== "question" || hasAnswered || isCheatingBlocked) {
+    if (
+      !session ||
+      session.status !== "question" ||
+      hasAnswered ||
+      isCheatingBlocked ||
+      activeQuestion?.questionType === "wheel_spin"
+    ) {
       return;
     }
 
@@ -808,23 +973,17 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
     };
 
     const handleVisibilityChange = () => {
-      if (document.hidden) {
+      if (document.visibilityState === "hidden" || document.hidden) {
         handleCheat();
       }
     };
 
-    const handleWindowBlur = () => {
-      handleCheat();
-    };
-
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("blur", handleWindowBlur);
 
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("blur", handleWindowBlur);
     };
-  }, [session?.status, hasAnswered, isCheatingBlocked, playerUid, sessionId]);
+  }, [session?.status, hasAnswered, isCheatingBlocked, playerUid, sessionId, activeQuestion?.questionType]);
 
   useEffect(() => {
     if (session?.status === "question" && session?.questionStartTime) {
@@ -854,12 +1013,14 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
         const duration = session.questionDuration ?? 20;
         const durationMs = duration * 1000;
         const remainingMs = Math.max(0, durationMs - elapsedMs);
-        setSecondsLeft(Math.max(0, duration - Math.floor(elapsedMs / 1000)));
-        setProgressPct(durationMs > 0 ? (remainingMs / durationMs) * 100 : 0);
+        const nextSec = Math.max(0, duration - Math.floor(elapsedMs / 1000));
+        const nextPct = durationMs > 0 ? Math.round((remainingMs / durationMs) * 100) : 0;
+        setSecondsLeft((prev) => (prev === nextSec ? prev : nextSec));
+        setProgressPct((prev) => (prev === nextPct ? prev : nextPct));
       };
 
       updateTimer();
-      const timerInterval = setInterval(updateTimer, 100);
+      const timerInterval = setInterval(updateTimer, 250);
       return () => clearInterval(timerInterval);
     } else {
       localQuestionStartRef.current = null;
@@ -876,43 +1037,18 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
 
   const getPointsEarnedForThisQuestion = () => {
     if (!activeQuestion || !self) return 0;
+    const snap =
+      scoreSnapshotRef.current && scoreSnapshotRef.current.questionIdx === currentQuestionIdx
+        ? scoreSnapshotRef.current
+        : { score: self.score, streak: self.streak };
 
-    if (activeQuestion.questionType === "wheel_spin") {
-      const selectedIndex = self.currentAnswerIndex;
-      if (selectedIndex === null || selectedIndex === undefined || selectedIndex < 0 || selectedIndex >= activeQuestion.options.length) {
-        return 0;
-      }
-      const optionText = activeQuestion.options[selectedIndex];
-      const textToAnalyze = optionText.toLowerCase();
-
-      if (textToAnalyze.includes("bankroet") || textToAnalyze.includes("verlies alles") || textToAnalyze.includes("bankrupt") || textToAnalyze.includes("alles kwijt")) {
-        return -self.score;
-      } else if (textToAnalyze.includes("verdubbel") || textToAnalyze.includes("double") || textToAnalyze.includes("x2") || textToAnalyze.includes("vermenigvuldig")) {
-        return self.score;
-      } else {
-        const numberMatches = optionText.match(/[-+]?\s*\d+/g);
-        if (numberMatches && numberMatches.length > 0) {
-          const parsedValue = parseInt(numberMatches[0].replace(/\s+/g, ""), 10);
-          if (!isNaN(parsedValue)) {
-            return parsedValue;
-          }
-        }
-        return 300;
-      }
-    }
-
-    const isCorrect = checkIsCorrect(self.currentAnswerIndex, activeQuestion);
-    if (!isCorrect) return 0;
-
-    const maxPoints = activeQuestion.points || 1000;
-    const responseTime = self.currentAnswerTime || 0;
-    const timeLimitMs = (activeQuestion.timeLimit || 20) * 1000;
-    const speedRatio = Math.min(1, Math.max(0, responseTime / timeLimitMs));
-    const pointsEarned = Math.round(maxPoints * (1 - (speedRatio / 2)));
-
-    const currentStreak = self.streak;
-    const streakBonus = currentStreak > 2 ? Math.min((currentStreak - 2) * 50, 250) : 0;
-    return pointsEarned + streakBonus;
+    return calculateQuestionPoints(
+      activeQuestion,
+      snap.score,
+      snap.streak,
+      self.currentAnswerIndex,
+      self.currentAnswerTime
+    ).pointsEarned;
   };
 
   const optionColors = [
@@ -933,37 +1069,48 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
 
   if (isKicked) {
     return (
-      <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-center items-center text-center p-6 font-sans">
-        <div className="max-w-md w-full bg-slate-900 border border-red-900/40 p-10 rounded-3xl shadow-2xl relative overflow-hidden">
-          <div className="absolute inset-0 bg-red-500/5 blur-3xl rounded-full scale-110" />
-          <div className="w-16 h-16 bg-red-500/10 border-2 border-red-500 rounded-full flex items-center justify-center text-red-500 mx-auto mb-6 relative z-10">
-            <Ban className="w-8 h-8 text-red-500" />
-          </div>
-          <h2 className="text-3xl font-black font-display text-white mb-3 relative z-10 leading-snug">Je bent verwijderd</h2>
-          <p className="text-slate-400 text-sm mb-8 font-sans leading-relaxed relative z-10">
-            De host heeft je uit deze quizlobby gekickt. Dit kan zijn wegens een ongepaste naam, onsportief gedrag of omdat de lobby opnieuw is opgestart.
-          </p>
-          <button
-            onClick={onExit}
-            className="w-full bg-linear-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700 text-white font-extrabold font-display py-4 rounded-xl shadow-lg shadow-red-500/20 active:scale-[0.98] transition-all cursor-pointer relative z-10"
-          >
-            Terug naar Startpagina
-          </button>
-        </div>
-      </div>
+      <ErrorScreen
+        variant="kicked"
+        lang={lang}
+        onPrimary={onExit}
+        onSecondary={onJoinAnother || onExit}
+      />
+    );
+  }
+
+  if (sessionEndedError) {
+    return (
+      <ErrorScreen
+        variant="session_ended"
+        lang={lang}
+        onPrimary={onExit}
+        onSecondary={onJoinAnother || onExit}
+      />
+    );
+  }
+
+  if (connectionError && !session) {
+    return (
+      <ErrorScreen
+        variant="connection"
+        lang={lang}
+        onPrimary={() => {
+          setConnectionError(null);
+          updateIsLoading(true);
+          fetchSessionAndSelf();
+        }}
+        onSecondary={onExit}
+      />
     );
   }
 
   return (
-    <div className={`min-h-screen w-full ${activeTheme.bgClasses} ${isThemeDark ? "text-white" : "text-slate-800"} flex flex-col justify-between p-4 font-sans selection:bg-indigo-100 transition-all duration-700 relative`}>
+    <div className={`min-h-screen min-h-[100dvh] w-full ${activeTheme.bgClasses} ${isThemeDark ? "text-white" : "text-slate-800"} flex flex-col justify-between p-4 font-sans selection:bg-indigo-100 relative overflow-x-clip`}>
       {/* Decorative background overlays for themes */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden -z-10">
-        {(activeTheme.name.includes("Kerst") || activeTheme.name === "Winter" || activeTheme.name.includes("Christmas") || activeTheme.name === "Kerstmis Event 🎄") && (
+        {activeTheme.name === "Winter" && (
           <>
             <SnowEffect count={25} />
-            <div className="absolute top-[8%] left-[10%] text-amber-300/40 animate-pulse text-xl">⭐</div>
-            <div className="absolute top-[28%] left-[88%] text-red-400/40 animate-bounce text-xl">🎄</div>
-            <div className="absolute top-[75%] left-[8%] text-emerald-400/40 animate-pulse text-xl">🎁</div>
             <div className="absolute top-[18%] left-[55%] text-indigo-200/40 animate-bounce"><Snowflake className="w-5 h-5" /></div>
           </>
         )}
@@ -1000,71 +1147,54 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
           )}
         </div>
 
-      {isLoading || !playerUid ? (
-        <div className="flex-1 flex flex-col items-center justify-center py-20">
-          <Loader2 className="w-10 h-10 text-indigo-600 dark:text-indigo-400 animate-spin mb-4" />
-          <p className="text-gray-500 dark:text-slate-400 text-sm">Deelnemen aan spel...</p>
-        </div>
-      ) : (
+      <AnimatePresence>
+        {(isLoading || !playerUid || session?.status === "lobby") && (
+          <LobbyWaitingStage
+            lang={lang}
+            isConnecting={isLoading || !playerUid}
+            playerName={displayName}
+            playerAvatarUrl={avatarUrl}
+            isVerified={isVerified}
+            pinCode={
+              session?.code
+                ? `${String(session.code).padStart(6, "0").slice(0, 3)} ${String(session.code).padStart(6, "0").slice(3)}`
+                : undefined
+            }
+            quizTitle={session?.quizTitle ? parseQuizTitle(session.quizTitle).cleanTitle : undefined}
+            onExit={onExit}
+          />
+        )}
+      </AnimatePresence>
+
+      {showGameStartCinematic && (
+        <JoinCinematic
+          mode="game_start"
+          lang={lang}
+          quizTitle={session?.quizTitle ? parseQuizTitle(session.quizTitle).cleanTitle : undefined}
+          totalQuestions={session?.totalQuestions || questions.length || undefined}
+          playerName={displayName}
+          playerAvatarUrl={avatarUrl}
+          isVerified={isVerified}
+          onComplete={() => setShowGameStartCinematic(false)}
+        />
+      )}
+
+      {showGameEndCinematic && (
+        <JoinCinematic
+          mode="game_end"
+          lang={lang}
+          quizTitle={session?.quizTitle ? parseQuizTitle(session.quizTitle).cleanTitle : undefined}
+          totalQuestions={session?.totalQuestions || questions.length || undefined}
+          playerName={displayName}
+          playerAvatarUrl={avatarUrl}
+          isVerified={isVerified}
+          score={self?.score}
+          onComplete={() => setShowGameEndCinematic(false)}
+        />
+      )}
+
+      {!isLoading && !!playerUid && session?.status !== "lobby" && !showGameStartCinematic && !showGameEndCinematic && (
         <AnimatePresence mode="wait">
-          {/* LOBBY WAITING SCREEN */}
-          {session?.status === "lobby" && (
-            <motion.div
-              key="lobby"
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex-1 flex flex-col items-center justify-center text-center space-y-6 max-w-md mx-auto py-10 relative z-10"
-            >
-              <div className="relative">
-                <div className="absolute inset-0 bg-indigo-500/20 dark:bg-purple-500/30 rounded-full blur-xl animate-pulse" />
-                <div className="relative w-28 h-28 bg-white dark:bg-slate-900 border-4 border-indigo-200 dark:border-indigo-500/30 rounded-full flex items-center justify-center shadow-xl overflow-hidden">
-                  <img src={avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
-                </div>
-                <div className="absolute bottom-1 right-1 w-6 h-6 bg-emerald-500 border-2 border-white dark:border-slate-900 rounded-full flex items-center justify-center shadow-sm">
-                  <span className="w-2 h-2 bg-white rounded-full animate-ping" />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-center gap-1.5">
-                  <span className="inline-flex items-center gap-1.5 px-3.5 py-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-bold text-xs rounded-full uppercase tracking-wider border border-emerald-200/50 dark:border-emerald-800/40 shadow-xs">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse" />
-                    {lang === "nl" ? "Verbonden als" : "Connected as"} {displayName}
-                    {isVerified && (
-                      <span className="inline-flex items-center justify-center bg-blue-500 text-white rounded-full w-3.5 h-3.5 text-[8px] font-black shrink-0 shadow-sm" title="Geverifieerde Speler">
-                        ✓
-                      </span>
-                    )}
-                  </span>
-                </div>
-                <h1 className={`text-3xl font-black font-display tracking-tight ${textTitleClass}`}>
-                  {lang === "nl" ? "Je bent binnen! 🎉" : "You're in! 🎉"}
-                </h1>
-                <p className={`text-sm max-w-xs mx-auto ${textMutedClass} leading-relaxed`}>
-                  {lang === "nl" 
-                    ? "Wacht rustig tot de host het spel start. Je karakter staat op het grote scherm!" 
-                    : "Wait for the host to start the game. Your character is on the big screen!"}
-                </p>
-              </div>
-
-              <div className="bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-6 py-3.5 rounded-2xl border border-indigo-200/60 dark:border-indigo-800/40 font-bold flex flex-col items-center justify-center font-mono w-full shadow-xs">
-                <span className="text-[10px] uppercase tracking-widest text-indigo-500 dark:text-indigo-400 font-sans font-bold">
-                  {lang === "nl" ? "Spelcode" : "Game PIN"}
-                </span>
-                <span className="text-xl tracking-widest font-black">
-                  {String(session?.code || "").padStart(6, "0").slice(0, 3)} {String(session?.code || "").padStart(6, "0").slice(3)}
-                </span>
-              </div>
-
-              <button
-                onClick={onExit}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer pt-4 transition hover:underline"
-              >
-                <LogOut className="w-3.5 h-3.5" /> {lang === "nl" ? "Lobby verlaten" : "Leave lobby"}
-              </button>
-            </motion.div>
-          )}
 
           {/* INTRO VIDEO AT QUIZ START (EENMALIG VOOR SPELERS) */}
           {(session?.status === "countdown" || (session?.status === "question" && !hasAnswered)) && currentQuestionIdx === 0 && !hasWatchedIntro ? (
@@ -1128,8 +1258,8 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
               className="flex-1 flex flex-col items-center justify-center text-center space-y-6 py-6 px-4 relative z-10"
             >
               <div className="space-y-1">
-                <span className={`inline-block px-3 py-1 ${activeTheme.name.includes("Kerst") ? "bg-red-500/20 border-red-500/40 text-red-200" : "bg-indigo-50 border-indigo-100 text-indigo-700"} border font-bold text-xs rounded-full uppercase tracking-wider`}>
-                  {activeTheme.name.includes("Kerst") ? "🎄 Bereid je voor! ❄️" : "Bereid je voor!"}
+                <span className="inline-block px-3 py-1 bg-indigo-50 border-indigo-100 text-indigo-700 border font-bold text-xs rounded-full uppercase tracking-wider">
+                  Bereid je voor!
                 </span>
                 <p className="text-slate-400 text-xs font-bold font-mono tracking-wider">
                   VRAAG {currentQuestionIdx + 1} VAN DE {session.totalQuestions}
@@ -1192,8 +1322,8 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
               {/* High-visibility Dynamic Question Display Header */}
               <div className={`${activeTheme.cardBg} rounded-3xl p-5 md:p-6 flex flex-col gap-3 shadow-md border border-white/5 relative z-10`}>
                 <div className="flex justify-between items-center bg-white/5 px-2.5 py-1 rounded-full border border-white/10 self-start w-full">
-                  <span className={`text-[10px] ${activeTheme.name.includes("Kerst") ? "text-amber-300" : "text-indigo-300"} font-black tracking-widest uppercase`}>
-                    {activeTheme.name.includes("Kerst") ? "🎄 " : ""}VRAAG {currentQuestionIdx + 1} / {session.totalQuestions}
+                  <span className="text-[10px] text-indigo-300 font-black tracking-widest uppercase">
+                    VRAAG {currentQuestionIdx + 1} / {session.totalQuestions}
                   </span>
                   <div className="flex items-center gap-2">
                     {self && (
@@ -1207,18 +1337,17 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                   </div>
                 </div>
 
-                {/* Real-time Visual Progress Bar */}
+                {/* Real-time Visual Progress Bar (GPU-composited scaleX) */}
                 <div className="w-full bg-slate-950/40 border border-white/5 h-2.5 rounded-full overflow-hidden relative shadow-inner">
-                  <motion.div
-                    className={`h-full rounded-full transition-all duration-100 ${
-                      progressPct > 50 
-                        ? "bg-emerald-500 shadow-md shadow-emerald-500/30" 
-                        : progressPct > 20 
-                          ? "bg-amber-500 shadow-md shadow-amber-500/30" 
-                          : "bg-rose-500 shadow-md shadow-rose-500/50 animate-pulse"
+                  <div
+                    className={`w-full h-full rounded-full origin-left transition-transform duration-200 ease-linear ${
+                      progressPct > 50
+                        ? "bg-emerald-500"
+                        : progressPct > 20
+                        ? "bg-amber-500"
+                        : "bg-rose-500"
                     }`}
-                    style={{ width: `${progressPct}%` }}
-                    initial={{ width: "100%" }}
+                    style={{ transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})` }}
                   />
                 </div>
 
@@ -1263,6 +1392,7 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
 
                     <LuckyWheel
                       options={activeQuestion.options}
+                      lang={lang}
                       onSpinComplete={async (winIdx, winOptionText) => {
                         if (winOptionText.includes("+") || winOptionText.toLowerCase().includes("verdubbel") || winOptionText.toLowerCase().includes("double") || winOptionText.toLowerCase().includes("x2")) {
                           confetti({
@@ -1361,9 +1491,9 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                         }
                         await submitAnswerToSupabase(val);
                       }}
-                      className="w-full mt-2 bg-purple-650 hover:bg-purple-550 text-white font-display font-black py-4 rounded-2xl border-b-6 border-purple-800 shadow-lg hover:scale-[1.01] active:scale-[0.99] transition-all uppercase tracking-widest text-base cursor-pointer flex items-center justify-center gap-2"
+                      className="btn-shimmer w-full mt-2 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white font-display font-extrabold py-4 rounded-2xl border border-violet-400/30 shadow-lg shadow-violet-600/25 hover:scale-[1.01] active:scale-[0.98] transition-transform uppercase tracking-wider text-sm cursor-pointer flex items-center justify-center gap-2 min-h-[52px]"
                     >
-                      <span>Volgorde Bevestigen</span>
+                      <span>{lang === "nl" ? "Volgorde Bevestigen" : "Confirm Order"}</span>
                       <Check className="w-5 h-5" />
                     </button>
                   </div>
@@ -1380,7 +1510,7 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
 
                     {/* Massive visual value display */}
                     <div className="relative flex justify-center items-center py-6">
-                      <div className="absolute inset-0 bg-teal-500/5 blur-2xl rounded-full" />
+                      <div className="hero-glow-sky absolute inset-0 rounded-full opacity-25 pointer-events-none" />
                       <motion.div
                         key={sliderVal}
                         initial={{ scale: 0.75, opacity: 0 }}
@@ -1477,9 +1607,9 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                         const isCustom = activeQuestion.sliderMin !== undefined || activeQuestion.sliderMax !== undefined;
                         await submitAnswerToSupabase(isCustom ? sliderVal : sliderVal - 1);
                       }}
-                      className="w-full bg-teal-600 hover:bg-teal-500 text-white font-display font-black py-4 rounded-2xl border-b-6 border-teal-800 shadow-lg hover:scale-[1.01] active:scale-[0.99] transition-all uppercase tracking-widest text-base cursor-pointer flex items-center justify-center gap-2"
+                      className="btn-shimmer w-full bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-display font-extrabold py-4 rounded-2xl border border-teal-400/30 shadow-lg shadow-teal-600/25 hover:scale-[1.01] active:scale-[0.98] transition-transform uppercase tracking-wider text-sm cursor-pointer flex items-center justify-center gap-2 min-h-[52px]"
                     >
-                      <span>Bevestig Getal ({parseFloat(Number(sliderVal).toFixed(4)).toLocaleString("nl-NL")})</span>
+                      <span>{lang === "nl" ? "Bevestig Getal" : "Confirm Number"} ({parseFloat(Number(sliderVal).toFixed(4)).toLocaleString("nl-NL")})</span>
                       <Check className="w-5 h-5" />
                     </button>
                   </div>
@@ -1487,9 +1617,9 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                   <div className="flex-1 flex flex-col gap-3 pb-4">
                     {/* Instructions banner */}
                     {activeQuestion.correctOptionIndices && activeQuestion.correctOptionIndices.length > 1 && (
-                      <div className="bg-indigo-50 dark:bg-indigo-950/20 text-indigo-800 dark:text-indigo-200 p-3 rounded-xl border border-indigo-100 dark:border-indigo-950/40 text-xs font-bold flex items-center gap-2">
-                        <Lightbulb className="w-4 h-4 text-indigo-400 animate-pulse shrink-0" />
-                        <span>MULTI-SELECT: Vink alle juiste opties aan en druk op de grote knop onderaan!</span>
+                      <div className="bg-indigo-50 dark:bg-indigo-950/30 text-indigo-800 dark:text-indigo-200 p-3 rounded-2xl border border-indigo-200/70 dark:border-indigo-500/30 text-xs font-bold flex items-center gap-2">
+                        <Lightbulb className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0" />
+                        <span>{lang === "nl" ? "Multi-select: vink alle juiste opties aan en bevestig onderaan." : "Multi-select: pick all correct options and submit below."}</span>
                       </div>
                     )}
                     
@@ -1508,21 +1638,25 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                                 handleSelectOption(idx);
                               }
                             }}
-                            className={`w-full rounded-2xl text-white font-display text-xl font-black flex items-center justify-between px-6 py-4 gap-4 border-b-6 shadow-xs hover:scale-[1.01] active:scale-[0.99] transition-all cursor-pointer ${
+                            className={`w-full rounded-2xl text-white font-display text-lg font-extrabold flex items-center justify-between px-5 py-4 gap-4 border border-white/20 shadow-md hover:scale-[1.01] active:scale-[0.98] transition-transform cursor-pointer min-h-[68px] ${
                               optionColors[idx % optionColors.length]
-                            } ${isSelected ? "ring-4 ring-white border-white scale-[1.02]" : ""}`}
+                            } ${isSelected ? "ring-4 ring-white border-white scale-[1.015] shadow-xl" : ""}`}
                           >
-                            <div className="flex items-center gap-4 min-w-0">
-                              <ShapeIcon idx={idx} className="w-8 h-8 shrink-0 fill-white" />
-                              <span className="text-base font-bold text-left block max-w-full leading-normal truncate pr-2">
+                            <div className="flex items-center gap-3.5 min-w-0">
+                              <span className="w-10 h-10 rounded-xl bg-black/15 flex items-center justify-center shrink-0">
+                                <ShapeIcon idx={idx} className="w-6 h-6 fill-white" />
+                              </span>
+                              <span className="text-base font-bold text-left block max-w-full leading-snug truncate pr-1">
                                 {option}
                               </span>
                             </div>
-                            {isSelected && (
-                              <div className="bg-white/35 text-white w-6 h-6 rounded-full flex items-center justify-center shrink-0 font-bold text-xs ring-2 ring-white">
-                                ✓
-                              </div>
-                            )}
+                            <div className="flex items-center gap-2 shrink-0">
+                              {isSelected && (
+                                <div className="bg-white text-slate-900 w-6 h-6 rounded-full flex items-center justify-center shrink-0 font-black text-xs shadow-sm">
+                                  ✓
+                                </div>
+                              )}
+                            </div>
                           </button>
                         );
                       })}
@@ -1532,44 +1666,189 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                       <button
                         onClick={() => handleSubmitMultipleAnswers()}
                         disabled={selectedIndices.length === 0}
-                        className="w-full mt-2 bg-indigo-600 dark:bg-indigo-700 hover:bg-indigo-700 dark:hover:bg-indigo-600 text-white font-display font-black py-4 rounded-2xl border-b-6 border-indigo-800 focus:scale-[0.99] hover:scale-[1.01] shadow-lg transition-all uppercase tracking-widest text-base cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        className="btn-shimmer w-full mt-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-display font-extrabold py-4 rounded-2xl border border-indigo-400/30 hover:scale-[1.01] active:scale-[0.98] shadow-lg shadow-indigo-600/25 transition-transform uppercase tracking-wider text-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100 min-h-[52px]"
                       >
-                        Antwoord Insturen ({selectedIndices.length})
+                        {lang === "nl" ? `Antwoord Insturen (${selectedIndices.length})` : `Submit Answer (${selectedIndices.length})`}
                       </button>
                     )}
                   </div>
                 )
               ) : isCheatingBlocked ? (
-                /* ANTI-CHEAT BLOCKED STATE - CLEAN & SOBRE */
-                <div className={`${activeTheme.cardBg} flex-1 flex flex-col items-center justify-center text-center space-y-4 rounded-3xl p-8 shadow-md border border-white/5`}>
-                  <div className="w-16 h-16 bg-white/10 text-white rounded-full border border-white/20 flex items-center justify-center text-2xl shadow-md">
-                    <Lock className="w-7 h-7 text-white" />
+                /* ANTI-CHEAT BLOCKED STATE - MODERN & CRISP */
+                <div className="relative overflow-hidden flex-1 flex flex-col items-center justify-center text-center space-y-5 rounded-3xl p-8 bg-slate-900/95 border border-rose-500/30 shadow-2xl max-w-sm mx-auto w-full my-auto">
+                  <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500" />
+                  <div className="relative flex items-center justify-center">
+                    <span
+                      aria-hidden="true"
+                      className="animate-error-radar absolute w-20 h-20 rounded-full border border-rose-500/50"
+                    />
+                    <div className="w-16 h-16 bg-gradient-to-tr from-rose-600 to-orange-500 text-white rounded-2xl flex items-center justify-center shadow-lg shadow-rose-500/30 ring-4 ring-rose-500/15">
+                      <Lock className="w-7 h-7 text-white" />
+                    </div>
                   </div>
-                  <h3 className={`text-2xl font-display ${textTitleClass}`}>
-                    {lang === "nl" ? "Antwoord vergrendeld" : "Answer locked"}
-                  </h3>
-                  <p className={`text-sm max-w-xs ${textMutedClass}`}>
-                    {lang === "nl" 
-                      ? "Je verliet het scherm of wisselde van tabblad/venster. Je antwoord is voor deze ronde opgeschort." 
-                      : "You left the screen or switched tabs/windows. Your answer has been suspended for this round."}
-                  </p>
-                  <div className="inline-flex items-center gap-1.5 bg-white/5 border border-white/10 px-2.5 py-1 rounded-full text-white/60 text-xs font-mono">
-                    <span>{lang === "nl" ? "Waarschuwingen:" : "Warnings:"}</span>
-                    <span className="font-bold text-white/90">{cheatStrikes}</span>
+                  <div className="space-y-1.5">
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-rose-400">
+                      {lang === "nl" ? "Eerlijk spel" : "Fair play"}
+                    </p>
+                    <h3 className="text-2xl font-display font-extrabold text-white tracking-tight">
+                      {lang === "nl" ? "Antwoord vergrendeld" : "Answer locked"}
+                    </h3>
+                    <p className="text-sm max-w-xs text-slate-300 leading-relaxed">
+                      {lang === "nl"
+                        ? "Je verliet het scherm of wisselde van tabblad. Je antwoord is voor deze ronde gepauzeerd."
+                        : "You left the screen or switched tabs. Your answer is paused for this round."}
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center gap-2 bg-rose-500/15 border border-rose-500/30 px-3.5 py-1.5 rounded-full text-rose-200 text-xs font-mono font-bold">
+                    <span>{lang === "nl" ? "Waarschuwingen" : "Warnings"}</span>
+                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] leading-none tabular-nums">
+                      {cheatStrikes}
+                    </span>
                   </div>
                 </div>
               ) : (
-                /* WAITING TIMER STATE FOR FASTER RESPONDERS */
-                <div className={`${activeTheme.cardBg} flex-1 flex flex-col items-center justify-center text-center space-y-4 rounded-3xl p-8 shadow-md border border-white/5`}>
-                  <div className="w-16 h-16 bg-emerald-500/20 text-emerald-400 rounded-full border border-emerald-400/30 flex items-center justify-center text-2xl font-bold animate-bounce shadow-md">
-                    ✓
-                  </div>
-                  <h3 className={`text-2xl font-display ${textTitleClass}`}>Antwoord ingediend!</h3>
-                  <p className={`text-sm max-w-xs ${textMutedClass}`}>
-                    Je was supersnel! Wacht even tot de rest klaar is of de tijd afloopt.
-                  </p>
-                  <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
-                </div>
+                /* UPGRADED WAITING SCREEN AFTER ANSWER SUBMISSION */
+                (() => {
+                  const isLightWaitCard = ["summer", "winter"].includes(currentThemeName);
+                  const waitTitleClass = isLightWaitCard ? "text-slate-900" : "text-white";
+                  const waitSubClass = isLightWaitCard ? "text-slate-600" : "text-slate-300";
+                  const waitMutedClass = isLightWaitCard ? "text-slate-500" : "text-slate-400";
+                  const waitDividerClass = isLightWaitCard ? "border-slate-200/80" : "border-white/10";
+                  const waitTrackClass = isLightWaitCard ? "bg-slate-200/80" : "bg-white/10";
+                  const waitChipBg = isLightWaitCard
+                    ? "bg-white/70 border-slate-200/80"
+                    : "bg-white/5 border-white/10";
+
+                  const waitingQuotes =
+                    lang === "nl"
+                      ? [
+                          "Scherp geantwoord! Wachten op de rest...",
+                          "Je zit in de game. Kijk naar het grote scherm!",
+                          "Spannend... straks zie je of je goed zat.",
+                        ]
+                      : [
+                          "Quick reflexes! Waiting for everyone else...",
+                          "Locked in! Keep an eye on the big screen.",
+                          "Hang tight... results are coming right up.",
+                        ];
+                  const quote = waitingQuotes[currentQuestionIdx % waitingQuotes.length];
+
+                  return (
+                    <motion.div
+                      key="answered-waiting"
+                      initial={{ opacity: 0, scale: 0.94, y: 12 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+                      className={`${activeTheme.cardBg} flex-1 flex flex-col items-center justify-between text-center rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden`}
+                    >
+                      {/* Subtle Top Confirmation Accent */}
+                      <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-emerald-400 via-teal-400 to-emerald-500" />
+
+                      {/* Main Confirmation Section */}
+                      <div className="flex-1 flex flex-col items-center justify-center w-full space-y-5 py-4">
+                        <div className="relative flex items-center justify-center">
+                          <motion.div
+                            initial={{ scale: 0.7, opacity: 0.75 }}
+                            animate={{ scale: 1.75, opacity: 0 }}
+                            transition={{ duration: 1.0, ease: "easeOut" }}
+                            className="absolute inset-0 rounded-full border-2 border-emerald-400 pointer-events-none"
+                          />
+                          <motion.div
+                            initial={{ scale: 0, rotate: -25 }}
+                            animate={{ scale: 1, rotate: 0 }}
+                            transition={{ type: "spring", stiffness: 360, damping: 18 }}
+                            className="w-20 h-20 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400 text-white flex items-center justify-center shadow-lg shadow-emerald-500/30 relative z-10"
+                          >
+                            <Check className="w-10 h-10 stroke-[3]" />
+                          </motion.div>
+                        </div>
+
+                        <div className="space-y-1.5 max-w-xs">
+                          <h3 className={`text-2xl sm:text-3xl font-extrabold font-display tracking-tight ${waitTitleClass}`}>
+                            {lang === "nl" ? "Antwoord ingediend!" : "Answer locked in!"}
+                          </h3>
+                          <p className={`text-sm font-medium leading-relaxed ${waitSubClass}`}>
+                            {quote}
+                          </p>
+                        </div>
+
+                        {/* Live Remaining Time Bar */}
+                        <div className="w-full max-w-xs space-y-2 pt-1">
+                          <div className="flex items-center justify-between text-xs font-semibold">
+                            <span className={`inline-flex items-center gap-1.5 ${waitMutedClass}`}>
+                              <Clock className="w-3.5 h-3.5" />
+                              {lang === "nl" ? "Tijd resterend" : "Time remaining"}
+                            </span>
+                            <span className={`font-mono tabular-nums font-bold ${waitTitleClass}`}>
+                              {secondsLeft}s
+                            </span>
+                          </div>
+                          <div className={`w-full h-2.5 rounded-full overflow-hidden ${waitTrackClass}`}>
+                            <div
+                              className={`w-full h-full rounded-full origin-left transition-transform duration-200 ease-linear ${
+                                progressPct > 50
+                                  ? "bg-emerald-500"
+                                  : progressPct > 20
+                                  ? "bg-amber-400"
+                                  : "bg-rose-500"
+                              }`}
+                              style={{ transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Real Live Stats Strip */}
+                        <div className={`w-full max-w-xs grid grid-cols-3 divide-x ${waitDividerClass} border rounded-2xl py-3 ${waitChipBg}`}>
+                          <div className="px-2 flex flex-col items-center">
+                            <span className={`text-[10px] font-semibold uppercase tracking-wider ${waitMutedClass}`}>
+                              {lang === "nl" ? "Score" : "Score"}
+                            </span>
+                            <span className={`font-mono tabular-nums text-sm sm:text-base font-extrabold mt-0.5 ${waitTitleClass}`}>
+                              {self?.score ?? 0}
+                            </span>
+                          </div>
+                          <div className="px-2 flex flex-col items-center">
+                            <span className={`text-[10px] font-semibold uppercase tracking-wider ${waitMutedClass}`}>
+                              {lang === "nl" ? "Streak" : "Streak"}
+                            </span>
+                            <span className={`font-mono tabular-nums text-sm sm:text-base font-extrabold mt-0.5 inline-flex items-center gap-0.5 ${
+                              (self?.streak ?? 0) > 0 ? "text-amber-500" : waitTitleClass
+                            }`}>
+                              {(self?.streak ?? 0) > 0 && <Flame className="w-3.5 h-3.5 fill-amber-500" />}
+                              {self?.streak ?? 0}
+                            </span>
+                          </div>
+                          <div className="px-2 flex flex-col items-center">
+                            <span className={`text-[10px] font-semibold uppercase tracking-wider ${waitMutedClass}`}>
+                              {lang === "nl" ? "Vraag" : "Round"}
+                            </span>
+                            <span className={`font-mono tabular-nums text-sm sm:text-base font-extrabold mt-0.5 ${waitTitleClass}`}>
+                              {currentQuestionIdx + 1}/{session?.totalQuestions || questions.length}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Bottom Player Identity & Subtle Waiting Status */}
+                      <div className={`w-full pt-4 border-t ${waitDividerClass} flex items-center justify-between gap-3`}>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={avatarUrl}
+                            alt={displayName}
+                            className="w-8 h-8 rounded-full object-cover bg-slate-800 border border-white/20 shrink-0"
+                          />
+                          <span className={`text-xs font-bold truncate ${waitTitleClass}`}>
+                            {displayName}
+                          </span>
+                        </div>
+                        <span className={`inline-flex items-center gap-1.5 text-xs font-medium shrink-0 ${waitMutedClass}`}>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-500" />
+                          <span>{lang === "nl" ? "Even geduld..." : "Waiting..."}</span>
+                        </span>
+                      </div>
+                    </motion.div>
+                  );
+                })()
               )}
             </motion.div>
           )}
@@ -1578,77 +1857,118 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
           {session?.status === "show_answer" && activeQuestion && self && (
             <motion.div
               key="show_answer"
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex-1 flex flex-col justify-center max-w-md mx-auto py-6"
+              initial={{ scale: 0.94, opacity: 0, y: 12 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ type: "spring", stiffness: 320, damping: 26 }}
+              className="flex-1 flex flex-col justify-center max-w-md mx-auto w-full py-6"
             >
-               {activeQuestion.questionType === "wheel_spin" ? (
+              {activeQuestion.questionType === "wheel_spin" ? (
                 /* LUCKY WHEEL RESULT DESIGN */
-                <div className="bg-amber-500 border-b-8 border-amber-600 rounded-3xl p-8 text-white text-center space-y-6 shadow-md">
-                  <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center text-4xl font-extrabold mx-auto animate-bounce">
-                    <Sparkles className="w-10 h-10 text-yellow-300" />
+                <div className="relative overflow-hidden bg-gradient-to-br from-amber-500 via-orange-500 to-amber-600 rounded-3xl p-8 text-white text-center space-y-5 shadow-2xl shadow-amber-600/25 border border-white/25">
+                  <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-yellow-200 via-white to-yellow-200 opacity-75" />
+                  <div className="relative flex items-center justify-center">
+                    <span aria-hidden="true" className="animate-cinema-ring absolute w-24 h-24 rounded-full border-2 border-yellow-200/70" />
+                    <div className="w-20 h-20 bg-white/20 rounded-2xl flex items-center justify-center mx-auto ring-4 ring-white/20 shadow-lg">
+                      <Sparkles className="w-10 h-10 text-yellow-200" />
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <h2 className="text-2xl sm:text-3xl font-black font-display uppercase tracking-wider flex items-center justify-center gap-2">
-                      <Sparkles className="w-6 h-6 text-yellow-300 inline" /> Gok Resultaat!
+                  <div className="space-y-1.5">
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-amber-100">
+                      {lang === "nl" ? "Geluksrad" : "Lucky Wheel"}
+                    </p>
+                    <h2 className="text-3xl font-extrabold font-display tracking-tight">
+                      {lang === "nl" ? "Gok Resultaat!" : "Spin Result!"}
                     </h2>
-                    <p className="text-amber-100 font-semibold text-sm">
-                      Jij landde op: <span className="underline font-black">{self.currentAnswerIndex !== null && self.currentAnswerIndex !== undefined && self.currentAnswerIndex >= 0 ? activeQuestion.options[self.currentAnswerIndex] : "Geen gok gedaan"}</span>
+                    <p className="text-amber-50 font-medium text-sm">
+                      {lang === "nl" ? "Jij landde op:" : "You landed on:"}{" "}
+                      <span className="font-extrabold underline decoration-yellow-200/70 underline-offset-2">
+                        {self.currentAnswerIndex !== null && self.currentAnswerIndex !== undefined && self.currentAnswerIndex >= 0
+                          ? activeQuestion.options[self.currentAnswerIndex]
+                          : lang === "nl" ? "Geen gok gedaan" : "No spin"}
+                      </span>
                     </p>
                   </div>
 
-                  <div className="bg-amber-600/45 p-4 rounded-2xl border border-white/10 inline-block">
-                    <p className="text-xs text-amber-250 uppercase font-black tracking-widest text-[9px] mb-0.5">Verandering Score</p>
-                    <h3 className="text-2xl font-mono font-bold text-white flex items-center gap-1 justify-center">
-                      {getPointsEarnedForThisQuestion() >= 0 ? "+" : ""}{getPointsEarnedForThisQuestion()} pt
-                    </h3>
+                  <div className="bg-black/20 px-6 py-3.5 rounded-2xl border border-white/20 inline-flex flex-col items-center">
+                    <span className="text-[10px] text-amber-100 uppercase font-mono font-bold tracking-[0.18em]">
+                      {lang === "nl" ? "Scoreverandering" : "Score change"}
+                    </span>
+                    <span className="text-3xl font-mono font-extrabold text-white tabular-nums mt-0.5">
+                      {getPointsEarnedForThisQuestion() >= 0 ? "+" : ""}{getPointsEarnedForThisQuestion().toLocaleString("nl-NL")} pt
+                    </span>
                   </div>
-                  
-                  <p className="text-xs text-amber-100/80 italic leading-relaxed">
-                    Spannende gokronde! Je score is bijgewerkt op basis van jouw geluksspin.
+
+                  <p className="text-xs text-amber-50/85 leading-relaxed max-w-xs mx-auto">
+                    {lang === "nl"
+                      ? "Spannende gokronde! Je score is direct bijgewerkt."
+                      : "Exciting bonus spin! Your score has been updated."}
                   </p>
                 </div>
               ) : checkIsCorrect(self.currentAnswerIndex, activeQuestion) ? (
                 /* CORRECT ANSWER DESIGN */
-                <div className="bg-emerald-500 border-b-8 border-emerald-600 rounded-3xl p-8 text-white text-center space-y-6 shadow-md">
-                  <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center text-4xl font-extrabold mx-auto animate-bounce">
-                    {activeTheme.name.includes("Kerst") ? "🎄" : <Check className="w-10 h-10" />}
+                <div className="relative overflow-hidden bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600 rounded-3xl p-8 text-white text-center space-y-5 shadow-2xl shadow-emerald-600/25 border border-white/25">
+                  <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-emerald-200 via-white to-teal-200 opacity-80" />
+                  <div className="relative flex items-center justify-center">
+                    <span aria-hidden="true" className="animate-cinema-ring absolute w-24 h-24 rounded-full border-2 border-emerald-200/80" />
+                    <div className="animate-cinema-slam w-20 h-20 bg-white/20 rounded-2xl flex items-center justify-center mx-auto ring-4 ring-white/25 shadow-lg">
+                      <Check className="w-11 h-11 text-white stroke-[3]" />
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <h2 className="text-3xl font-black font-display">
-                      {activeTheme.name.includes("Kerst") ? "Geweldig! Correct! 🎅" : "Correct geantwoord!"}
+                  <div className="space-y-1.5">
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-emerald-100">
+                      {lang === "nl" ? "Raak!" : "Spot on!"}
+                    </p>
+                    <h2 className="text-3xl font-extrabold font-display tracking-tight">
+                      {lang === "nl" ? "Helemaal goed!" : "Correct answer!"}
                     </h2>
-                    <p className="text-emerald-100 font-semibold text-sm">
-                      {activeTheme.name.includes("Kerst") ? "Feestelijk goed gedaan! Je reflexen zijn top! 🎁" : "Mooi gewerkt! Jouw reflexen zijn geweldig."}
+                    <p className="text-emerald-50/90 font-medium text-sm">
+                      {lang === "nl" ? "Sterk werk! Jouw reflexen zitten scherp." : "Nice work! Sharp reflexes."}
                     </p>
                   </div>
 
-                  <div className="bg-emerald-600/45 p-4 rounded-2xl border border-white/10 inline-block">
-                    <p className="text-xs text-emerald-200">Punten & Streak update</p>
-                    <h3 className="text-2xl font-mono font-bold text-white flex items-center gap-1 justify-center">
-                      <Sparkles className="w-5 h-5 text-yellow-300 inline animate-spin-slow" /> +{getPointsEarnedForThisQuestion()} pt
-                    </h3>
+                  <div className="bg-black/20 px-6 py-3.5 rounded-2xl border border-white/20 inline-flex flex-col items-center">
+                    <span className="text-[10px] text-emerald-100 uppercase font-mono font-bold tracking-[0.18em]">
+                      {lang === "nl" ? "Punten verdiend" : "Points earned"}
+                    </span>
+                    <span className="text-3xl font-mono font-extrabold text-white tabular-nums flex items-center gap-1.5 mt-0.5">
+                      <Sparkles className="w-5 h-5 text-yellow-300" />
+                      +{getPointsEarnedForThisQuestion().toLocaleString("nl-NL")} pt
+                    </span>
                   </div>
 
                   {self.streak > 1 && (
-                    <div className="bg-orange-600/90 py-2 border border-orange-500 rounded-full inline-flex items-center gap-1.5 px-4 text-xs font-black uppercase text-white animate-pulse">
-                      <Flame className="w-4 h-4 text-amber-200 inline" /> {self.streak} Vragen Streak!
+                    <div>
+                      <div className="bg-gradient-to-r from-orange-500 to-amber-500 py-1.5 px-4 border border-white/25 rounded-full inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-white shadow-md">
+                        <Flame className="w-4 h-4 text-yellow-200" />
+                        {lang === "nl" ? `${self.streak}× Streak!` : `${self.streak}× Streak!`}
+                      </div>
                     </div>
                   )}
                 </div>
               ) : (
                 /* INCORRECT / UNANSWERED DESIGN */
-                <div className="bg-red-500 border-b-8 border-red-600 rounded-3xl p-8 text-white text-center space-y-6 shadow-md">
-                  <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center text-4xl font-extrabold mx-auto">
-                    <X className="w-10 h-10" />
+                <div className="relative overflow-hidden bg-gradient-to-br from-rose-500 via-red-500 to-rose-700 rounded-3xl p-8 text-white text-center space-y-5 shadow-2xl shadow-rose-600/25 border border-white/25">
+                  <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-rose-200 via-white to-orange-200 opacity-75" />
+                  <div className="relative flex items-center justify-center">
+                    <div className="animate-error-shake w-20 h-20 bg-white/20 rounded-2xl flex items-center justify-center mx-auto ring-4 ring-white/20 shadow-lg">
+                      <X className="w-11 h-11 text-white stroke-[3]" />
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <h2 className="text-3xl font-black font-display">
-                      {self.currentAnswerIndex === null ? "Te laat!" : "Helaas, onjuist!"}
+                  <div className="space-y-1.5">
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-rose-100">
+                      {self.currentAnswerIndex === null
+                        ? lang === "nl" ? "Tijd is op" : "Time's up"
+                        : lang === "nl" ? "Net naast" : "Missed it"}
+                    </p>
+                    <h2 className="text-3xl font-extrabold font-display tracking-tight">
+                      {self.currentAnswerIndex === null
+                        ? lang === "nl" ? "Te laat!" : "Too late!"
+                        : lang === "nl" ? "Helaas, onjuist!" : "Not quite right!"}
                     </h2>
-                    <p className="text-red-100 text-sm">
-                      Het juiste antwoord was: <span className="font-bold underline">
+                    <p className="text-rose-50/90 text-sm leading-relaxed">
+                      {lang === "nl" ? "Juiste antwoord:" : "Correct answer:"}{" "}
+                      <span className="font-extrabold underline decoration-white/60 underline-offset-2">
                         {(activeQuestion.correctOptionIndices && activeQuestion.correctOptionIndices.length > 1)
                           ? activeQuestion.correctOptionIndices.map((idx) => activeQuestion.options[idx]).join(", ")
                           : activeQuestion.options[activeQuestion.correctOptionIndex ?? 0]}
@@ -1656,26 +1976,34 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                     </p>
                   </div>
 
-                  <div className="bg-red-650/40 p-4 rounded-xl border border-white/10 text-xs">
-                    Volgende vraag beter! Neem de tijd om aandachtig te lezen.
+                  <div className="bg-black/20 px-4 py-3 rounded-2xl border border-white/15 text-xs font-medium text-rose-50/90">
+                    {lang === "nl"
+                      ? "Volgende vraag nieuwe kans! Blijf scherp."
+                      : "Next question is a fresh chance! Stay sharp."}
                   </div>
                 </div>
               )}
 
-              {/* Candidate current points indicators */}
-              <div className="mt-4 bg-slate-900 text-white p-4.5 rounded-3xl border-b-4 border-slate-950 flex justify-between items-center shadow-lg w-full max-w-sm mx-auto">
-                <div className="flex items-center gap-2">
-                  <Trophy className="w-5 h-5 text-amber-400" />
-                  <span className="text-xs text-slate-300 font-extrabold uppercase tracking-widest">
-                    Jouw Totaalscore
+              {/* Candidate current points indicator */}
+              <div className="mt-4 bg-slate-900/95 text-white px-5 py-4 rounded-2xl border border-white/10 flex justify-between items-center shadow-xl w-full mx-auto">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center">
+                    <Trophy className="w-4 h-4 text-amber-400" />
+                  </div>
+                  <span className="text-xs text-slate-300 font-bold uppercase tracking-wider">
+                    {lang === "nl" ? "Jouw Totaalscore" : "Total Score"}
                   </span>
                 </div>
-                <span className="text-xl font-black font-mono text-indigo-400">
-                  {self.score} pt
+                <span className="text-xl font-extrabold font-mono text-indigo-300 tabular-nums">
+                  {self.score.toLocaleString("nl-NL")} pt
                 </span>
               </div>
 
-              <p className="text-center text-gray-400 text-xs mt-6">Kijk op het grote scherm van de host voor de scoreverdeling!</p>
+              <p className={`text-center text-xs mt-5 ${textMutedClass}`}>
+                {lang === "nl"
+                  ? "Kijk op het grote scherm van de host voor de scoreverdeling!"
+                  : "Check the host's big screen for the score breakdown!"}
+              </p>
             </motion.div>
           )}
 
@@ -1683,28 +2011,35 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
           {session?.status === "leaderboard" && self && (
             <motion.div
               key="leaderboard"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              className="flex-1 flex flex-col items-center justify-center text-center space-y-6 max-w-md mx-auto py-8"
+              className="flex-1 flex flex-col items-center justify-center text-center space-y-5 max-w-md mx-auto py-8"
             >
-              <div className="w-16 h-16 bg-indigo-500/20 border border-indigo-550 rounded-2xl flex items-center justify-center text-indigo-300 shadow-md">
-                <Award className="w-8 h-8" />
+              <div className="relative flex items-center justify-center">
+                <span aria-hidden="true" className="animate-error-radar absolute w-24 h-24 rounded-full border border-indigo-400/40" />
+                <div className="w-16 h-16 bg-gradient-to-tr from-indigo-600 to-violet-500 border border-white/20 rounded-2xl flex items-center justify-center text-white shadow-xl shadow-indigo-600/25">
+                  <Award className="w-8 h-8" />
+                </div>
               </div>
 
-              <div className="space-y-1">
-                <p className="text-indigo-400 text-sm font-extrabold tracking-wider uppercase">Tussenstand</p>
-                <h2 className={`text-3xl font-display ${textTitleClass}`}>
-                  Mijn Score: {self.score} pt
+              <div className="space-y-1.5">
+                <p className="text-indigo-400 font-mono text-xs font-bold tracking-[0.2em] uppercase">
+                  {lang === "nl" ? "Tussenstand" : "Standings"}
+                </p>
+                <h2 className={`text-3xl font-display font-extrabold tracking-tight tabular-nums ${textTitleClass}`}>
+                  {self.score.toLocaleString("nl-NL")} pt
                 </h2>
-                <p className={`text-sm ${textMutedClass}`}>
-                  De host toont nu de top 5 op het grote scherm. Maak je klaar voor de volgende ronde!
+                <p className={`text-sm max-w-xs mx-auto ${textMutedClass}`}>
+                  {lang === "nl"
+                    ? "De host toont nu de top 5 op het grote scherm. Maak je klaar voor de volgende ronde!"
+                    : "The host is showing the top 5 on the big screen. Get ready for the next round!"}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 bg-indigo-500/25 text-indigo-300 px-4 py-2 text-sm rounded-full border border-indigo-400/40 font-bold justify-center font-mono animate-pulse">
-                <Flame className="w-4 h-4 text-orange-400 inline" />
-                <span>Huidige streak: {self.streak}</span>
+              <div className="inline-flex items-center gap-2 bg-indigo-500/15 text-indigo-300 px-4 py-2 text-xs rounded-full border border-indigo-400/30 font-bold font-mono">
+                <Flame className="w-4 h-4 text-orange-400" />
+                <span>{lang === "nl" ? `Huidige streak: ${self.streak}` : `Current streak: ${self.streak}`}</span>
               </div>
             </motion.div>
           )}
@@ -1735,7 +2070,7 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                   className="flex-1 flex flex-col space-y-4 max-w-md mx-auto py-4 px-3"
                 >
                   <div className="text-center space-y-1.5">
-                    <span className="bg-indigo-500/10 text-indigo-400 text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border border-indigo-500/20 animate-pulse">
+                    <span className="bg-indigo-500/10 text-indigo-400 border-indigo-500/20 text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full border animate-pulse">
                       Live Finale Onthulling
                     </span>
                     <h1 className={`text-2xl font-display ${textTitleClass} leading-tight`}>
@@ -1762,13 +2097,21 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                       }`}
                     >
                       {playerRank === 1 ? (
-                        <Trophy className="w-8 h-8 text-amber-400 shrink-0 animate-bounce" />
+                        <div className="w-11 h-11 rounded-2xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center shrink-0">
+                          <Trophy className="w-6 h-6 text-amber-300" />
+                        </div>
                       ) : playerRank === 2 ? (
-                        <Medal className="w-8 h-8 text-slate-300 shrink-0" />
+                        <div className="w-11 h-11 rounded-2xl bg-slate-300/20 border border-slate-300/40 flex items-center justify-center shrink-0">
+                          <Medal className="w-6 h-6 text-slate-200" />
+                        </div>
                       ) : playerRank === 3 ? (
-                        <Medal className="w-8 h-8 text-amber-500 shrink-0" />
+                        <div className="w-11 h-11 rounded-2xl bg-amber-600/20 border border-amber-500/40 flex items-center justify-center shrink-0">
+                          <Medal className="w-6 h-6 text-amber-400" />
+                        </div>
                       ) : (
-                        <Award className="w-8 h-8 text-indigo-400 shrink-0" />
+                        <div className="w-11 h-11 rounded-2xl bg-indigo-500/20 border border-indigo-400/40 flex items-center justify-center shrink-0">
+                          <Award className="w-6 h-6 text-indigo-300" />
+                        </div>
                       )}
                       <div className="text-left min-w-0">
                         <p className="font-extrabold text-white text-sm truncate">
@@ -1792,12 +2135,12 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                   )}
 
                   {/* Real-time progression stats for the 5 spots */}
-                  <div className="space-y-2.5 bg-slate-900/40 dark:bg-slate-950/40 p-3.5 rounded-2xl border border-slate-200/10 shadow-lg backdrop-blur-xs">
+                  <div className="space-y-2.5 bg-slate-900/95 p-4 rounded-3xl border border-white/10 shadow-xl">
                     <div className="flex items-center justify-between px-1">
                       <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest text-left">
                         Finale Standen
                       </p>
-                      <span className="text-[10px] text-indigo-400 font-mono font-bold">
+                      <span className="text-[10px] text-indigo-300 font-mono font-bold tabular-nums">
                         Stap {revealStage} van 5
                       </span>
                     </div>
@@ -1818,39 +2161,40 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                         return (
                           <motion.div
                             key={`place-${place}`}
-                            initial={{ x: -20, opacity: 0 }}
+                            initial={{ x: -16, opacity: 0 }}
                             animate={{ x: 0, opacity: 1 }}
-                            className={`flex items-center justify-between p-2.5 rounded-xl border transition-all ${
+                            transition={{ type: "spring", stiffness: 320, damping: 26 }}
+                            className={`flex items-center justify-between p-3 rounded-2xl border transition-colors ${
                               isYou
-                                ? "bg-indigo-600/30 border-indigo-500 shadow-md ring-2 ring-indigo-400/40"
+                                ? "bg-indigo-600/25 border-indigo-400/70 shadow-md ring-2 ring-indigo-400/30"
                                 : place === 1
-                                ? "bg-amber-500/10 border-amber-500/30"
+                                ? "bg-amber-500/12 border-amber-400/35"
                                 : place === 2
-                                ? "bg-slate-300/10 border-slate-400/30"
+                                ? "bg-slate-300/10 border-slate-300/30"
                                 : place === 3
-                                ? "bg-amber-600/10 border-amber-600/30"
-                                : "bg-slate-900/60 border-slate-800"
+                                ? "bg-amber-600/12 border-amber-500/30"
+                                : "bg-slate-800/50 border-white/10"
                             }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <div className="relative shrink-0">
-                                <img src={pAvatar} alt="avatar" className="w-9 h-9 rounded-full bg-slate-800 border border-slate-700" />
-                                <span className={`absolute -top-1 -left-1 text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center border text-white ${
-                                  place === 1 ? "bg-amber-500 border-amber-300" : place === 2 ? "bg-slate-400 border-slate-200 text-slate-900" : place === 3 ? "bg-amber-700 border-amber-500" : "bg-indigo-600 border-white"
+                                <img src={pAvatar} alt="avatar" className="w-9 h-9 rounded-full bg-slate-800 border border-white/15 object-cover" />
+                                <span className={`absolute -top-1 -left-1 text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center border ${
+                                  place === 1 ? "bg-amber-400 border-amber-200 text-slate-950" : place === 2 ? "bg-slate-300 border-white text-slate-950" : place === 3 ? "bg-amber-700 border-amber-400 text-white" : "bg-indigo-600 border-white/70 text-white"
                                 }`}>
                                   {place}
                                 </span>
                               </div>
                               <div className="min-w-0 text-left">
-                                <p className="font-bold text-slate-300 text-xs truncate flex items-center gap-1.5">
+                                <p className="font-bold text-slate-200 text-xs truncate flex items-center gap-1.5">
                                   <span className="text-white truncate">{pName.replace(/[:|~]/g, "")}</span>
                                   {isPVerified && (
-                                    <span className="inline-flex items-center justify-center bg-blue-500 text-white rounded-full w-3 h-3 text-[7px] font-black shrink-0 shadow-sm">
+                                    <span className="inline-flex items-center justify-center bg-blue-500 text-white rounded-full w-3.5 h-3.5 text-[7px] font-black shrink-0 shadow-sm">
                                       ✓
                                     </span>
                                   )}
                                   {isYou && (
-                                    <span className="bg-indigo-500 text-white text-[8px] font-black uppercase px-1.5 py-0.5 rounded-sm shrink-0">Jij!</span>
+                                    <span className="bg-indigo-500 text-white text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-full shrink-0">Jij</span>
                                   )}
                                 </p>
                                 <p className="text-[10px] text-slate-400 flex items-center gap-1">
@@ -1866,8 +2210,8 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                                 </p>
                               </div>
                             </div>
-                            <span className="font-mono text-xs font-extrabold text-indigo-400 shrink-0">
-                              {playerAtPlace.score} pt
+                            <span className="font-mono text-xs font-extrabold text-indigo-300 tabular-nums shrink-0">
+                              {playerAtPlace.score.toLocaleString("nl-NL")} pt
                             </span>
                           </motion.div>
                         );
@@ -1875,27 +2219,27 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                         return (
                           <div
                             key={`place-${place}`}
-                            className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950/20 border border-slate-800/40 opacity-60"
+                            className="flex items-center justify-between p-3 rounded-2xl bg-slate-950/35 border border-white/5 opacity-60"
                           >
                             <div className="flex items-center gap-2.5">
-                              <div className="w-9 h-9 rounded-full bg-slate-900 flex items-center justify-center text-slate-600 text-xs shrink-0">
-                                <Lock className="w-3.5 h-3.5 text-slate-600" />
+                              <div className="w-9 h-9 rounded-full bg-slate-900 border border-white/5 flex items-center justify-center text-slate-500 text-xs shrink-0">
+                                <Lock className="w-3.5 h-3.5" />
                               </div>
                               <div className="text-left">
-                                <p className="text-xs font-bold text-slate-500">
+                                <p className="text-xs font-bold text-slate-400">
                                   {place === 1 ? "1e Plaats (Goud)" : place === 2 ? "2e Plaats (Zilver)" : place === 3 ? "3e Plaats (Brons)" : `${place}e Plaats`}
                                 </p>
-                                <p className="text-[10px] text-slate-600">Wordt zo onthuld...</p>
+                                <p className="text-[10px] text-slate-500">Wordt zo onthuld...</p>
                               </div>
                             </div>
-                            <span className="font-mono text-xs font-bold text-slate-700">??? pt</span>
+                            <span className="font-mono text-xs font-bold text-slate-600">??? pt</span>
                           </div>
                         );
                       }
                     })}
                   </div>
 
-                  <div className="bg-slate-900/80 dark:bg-slate-950/80 text-slate-400 rounded-2xl p-3.5 flex items-center justify-center gap-3 border border-slate-800">
+                  <div className="bg-slate-900/95 text-slate-300 rounded-2xl p-3.5 flex items-center justify-center gap-3 border border-white/10">
                     <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />
                     <span className="font-bold text-xs uppercase tracking-widest font-mono text-white">
                       Host onthult live...
@@ -1916,113 +2260,119 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
             return (
               <motion.div
                 key="ended-grand-finale"
-                initial={{ opacity: 0, y: 20 }}
+                initial={{ opacity: 0, y: 18 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="flex-1 flex flex-col space-y-4 max-w-md mx-auto py-4 px-3"
+                transition={{ type: "spring", stiffness: 280, damping: 24 }}
+                className="flex-1 flex flex-col space-y-4 max-w-md mx-auto w-full py-4 px-3"
               >
                 {/* Personal Achievement Header Banner */}
                 {playerRank === 1 && (
-                  <div className="bg-linear-to-r from-amber-500/20 via-amber-500/10 to-amber-600/20 border-2 border-amber-400/60 rounded-2xl p-4 text-center space-y-2 shadow-lg">
+                  <div className="relative overflow-hidden bg-gradient-to-br from-amber-500/25 via-yellow-500/10 to-slate-900/90 border border-amber-400/50 rounded-3xl p-5 text-center space-y-2 shadow-xl">
+                    <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-500" />
                     <div className="flex items-center justify-center gap-2">
-                      <Trophy className="w-6 h-6 text-amber-400 animate-bounce" />
-                      <span className="text-amber-400 text-xs font-black uppercase tracking-widest font-mono">
-                        {activeTheme.name.includes("Kerst") ? "🎄 EERSTE PLAATS - KERSTMIS KAMPIOEN! 🎅" : "EERSTE PLAATS - EINDWINNAAR!"}
+                      <Trophy className="w-5 h-5 text-amber-300" />
+                      <span className="text-amber-300 text-[11px] font-bold uppercase tracking-[0.18em] font-mono">
+                        Eerste Plaats · Winnaar
                       </span>
-                      <Sparkles className="w-5 h-5 text-amber-300 animate-pulse" />
+                      <Sparkles className="w-4 h-4 text-amber-200" />
                     </div>
-                    <h1 className={`text-2xl font-display ${textTitleClass} leading-tight`}>
+                    <h1 className="text-2xl font-display font-extrabold text-white tracking-tight leading-tight">
                       Gefeliciteerd {displayName}!
                     </h1>
-                    <p className={`text-xs ${textMutedClass}`}>
-                      {activeTheme.name.includes("Kerst")
-                        ? "Je bent de feestelijke kampioen van de kerstquiz met een topscore van "
-                        : "Je bent de absolute winnaar van de quiz met een topscore van "}
-                      <strong className="text-amber-400 font-mono">{self.score} pt</strong>!
+                    <p className="text-xs text-amber-100/85">
+                      Absolute winnaar van de quiz met{" "}
+                      <strong className="text-amber-300 font-mono tabular-nums">{self.score.toLocaleString("nl-NL")} pt</strong>!
                     </p>
                   </div>
                 )}
 
                 {playerRank === 2 && (
-                  <div className="bg-linear-to-r from-slate-300/20 via-slate-400/10 to-slate-300/20 border-2 border-slate-300/60 rounded-2xl p-4 text-center space-y-2 shadow-lg">
+                  <div className="relative overflow-hidden bg-gradient-to-br from-slate-300/20 via-slate-400/10 to-slate-900/90 border border-slate-300/45 rounded-3xl p-5 text-center space-y-2 shadow-xl">
+                    <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-slate-200 via-white to-slate-400" />
                     <div className="flex items-center justify-center gap-2">
-                      <Medal className="w-6 h-6 text-slate-300" />
-                      <span className="text-slate-300 text-xs font-black uppercase tracking-widest font-mono">
-                        TWEEDE PLAATS - ZILVER!
+                      <Medal className="w-5 h-5 text-slate-200" />
+                      <span className="text-slate-200 text-[11px] font-bold uppercase tracking-[0.18em] font-mono">
+                        Tweede Plaats · Zilver
                       </span>
                     </div>
-                    <h1 className={`text-2xl font-display ${textTitleClass} leading-tight`}>
+                    <h1 className="text-2xl font-display font-extrabold text-white tracking-tight leading-tight">
                       Super gepresteerd {displayName}!
                     </h1>
-                    <p className={`text-xs ${textMutedClass}`}>
-                      Je pakt een fantastische 2e plaats op het podium met <strong className="text-slate-300 font-mono">{self.score} pt</strong>!
+                    <p className="text-xs text-slate-200/85">
+                      Fantastische 2e plaats op het podium met{" "}
+                      <strong className="text-white font-mono tabular-nums">{self.score.toLocaleString("nl-NL")} pt</strong>!
                     </p>
                   </div>
                 )}
 
                 {playerRank === 3 && (
-                  <div className="bg-linear-to-r from-amber-600/20 via-amber-700/10 to-amber-600/20 border-2 border-amber-600/60 rounded-2xl p-4 text-center space-y-2 shadow-lg">
+                  <div className="relative overflow-hidden bg-gradient-to-br from-amber-600/25 via-orange-700/10 to-slate-900/90 border border-amber-500/45 rounded-3xl p-5 text-center space-y-2 shadow-xl">
+                    <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-amber-400 via-orange-300 to-amber-700" />
                     <div className="flex items-center justify-center gap-2">
-                      <Medal className="w-6 h-6 text-amber-500" />
-                      <span className="text-amber-400 text-xs font-black uppercase tracking-widest font-mono">
-                        DERDE PLAATS - BRONS!
+                      <Medal className="w-5 h-5 text-amber-400" />
+                      <span className="text-amber-300 text-[11px] font-bold uppercase tracking-[0.18em] font-mono">
+                        Derde Plaats · Brons
                       </span>
                     </div>
-                    <h1 className={`text-2xl font-display ${textTitleClass} leading-tight`}>
+                    <h1 className="text-2xl font-display font-extrabold text-white tracking-tight leading-tight">
                       Mooi gedaan {displayName}!
                     </h1>
-                    <p className={`text-xs ${textMutedClass}`}>
-                      Je eindigt op een eervolle 3e plaats en claimt brons met <strong className="text-amber-400 font-mono">{self.score} pt</strong>!
+                    <p className="text-xs text-amber-100/85">
+                      Je eindigt op een eervolle 3e plaats met{" "}
+                      <strong className="text-amber-300 font-mono tabular-nums">{self.score.toLocaleString("nl-NL")} pt</strong>!
                     </p>
                   </div>
                 )}
 
                 {playerRank !== null && playerRank > 3 && (
-                  <div className="bg-slate-900/60 dark:bg-slate-950/60 border border-indigo-500/30 rounded-2xl p-4 text-center space-y-2 shadow-lg">
+                  <div className="relative overflow-hidden bg-slate-900/95 border border-indigo-400/35 rounded-3xl p-5 text-center space-y-2 shadow-xl">
+                    <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-indigo-500 via-violet-400 to-sky-400" />
                     <div className="flex items-center justify-center gap-2">
                       <Award className="w-5 h-5 text-indigo-400" />
-                      <span className="text-indigo-400 text-xs font-black uppercase tracking-widest font-mono">
-                        {playerRank <= 5 ? "TOP FINALIST!" : "QUIZ VOLBRACHT!"}
+                      <span className="text-indigo-300 text-[11px] font-bold uppercase tracking-[0.18em] font-mono">
+                        {playerRank <= 5 ? "Top Finalist" : "Quiz Volbracht"}
                       </span>
                     </div>
-                    <h1 className={`text-2xl font-display ${textTitleClass} leading-tight`}>
+                    <h1 className="text-2xl font-display font-extrabold text-white tracking-tight leading-tight">
                       {playerRank}e Plaats
                     </h1>
-                    <p className={`text-xs ${textMutedClass}`}>
-                      Goed gespeeld {displayName}! Je behaalt de {playerRank}e plaats van de {allPlayersSorted.length} deelnemers met <strong className="text-indigo-400 font-mono">{self.score} pt</strong>.
+                    <p className="text-xs text-slate-300">
+                      Goed gespeeld {displayName}! Je eindigt als {playerRank}e van {allPlayersSorted.length} spelers met{" "}
+                      <strong className="text-indigo-300 font-mono tabular-nums">{self.score.toLocaleString("nl-NL")} pt</strong>.
                     </p>
                   </div>
                 )}
 
                 {/* Tab Navigation for Player */}
-                <div className="flex justify-center gap-2 max-w-xs mx-auto w-full">
+                <div className="flex p-1 rounded-2xl bg-slate-900/90 border border-white/10 max-w-xs mx-auto w-full gap-1">
                   <button
                     onClick={() => setPlayerEndTab("podium")}
-                    className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    className={`flex-1 py-2.5 px-3 rounded-xl font-bold text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                       playerEndTab === "podium"
-                        ? "bg-indigo-600 text-white shadow-md border border-indigo-500"
-                        : "bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-white border border-transparent"
+                        ? "bg-indigo-600 text-white shadow-sm"
+                        : "text-slate-400 hover:text-white hover:bg-white/5"
                     }`}
                   >
-                    <Trophy className="w-3.5 h-3.5 text-amber-400" /> Podium
+                    <Trophy className="w-3.5 h-3.5 text-amber-300" /> Podium
                   </button>
                   <button
                     onClick={() => setPlayerEndTab("ranking")}
-                    className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    className={`flex-1 py-2.5 px-3 rounded-xl font-bold text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                       playerEndTab === "ranking"
-                        ? "bg-indigo-600 text-white shadow-md border border-indigo-500"
-                        : "bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-white border border-transparent"
+                        ? "bg-indigo-600 text-white shadow-sm"
+                        : "text-slate-400 hover:text-white hover:bg-white/5"
                     }`}
                   >
-                    <ListOrdered className="w-3.5 h-3.5 text-indigo-400" /> Ranglijst ({allPlayersSorted.length})
+                    <ListOrdered className="w-3.5 h-3.5 text-indigo-300" /> Ranglijst ({allPlayersSorted.length})
                   </button>
                 </div>
 
                 {playerEndTab === "podium" ? (
                   <>
                     {/* THE COMPLETE PODIUM (TOP 3) - ALWAYS VISIBLE TO ALL PLAYERS */}
-                <div className="bg-slate-900/50 dark:bg-slate-950/50 p-4 rounded-2xl border border-slate-200/10 shadow-lg backdrop-blur-xs">
+                <div className="bg-slate-900/95 p-4 rounded-3xl border border-white/10 shadow-xl">
                   <div className="flex items-center justify-between mb-3 px-1">
-                    <span className="text-xs font-bold text-slate-300 uppercase tracking-widest flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
                       <Trophy className="w-4 h-4 text-amber-400" /> Het Officiële Podium
                     </span>
                     <span className="text-[10px] text-slate-400 font-mono font-bold">Top 3</span>
@@ -2037,27 +2387,27 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                         return (
                           <>
                             <div className="relative mb-2 flex flex-col items-center">
-                              <img src={sAvatar} alt="2nd" className={`w-11 h-11 rounded-full bg-slate-800 border-2 ${isYou ? "border-indigo-400 ring-2 ring-indigo-400" : "border-slate-300"}`} />
-                              <span className="absolute -top-1.5 -left-1.5 bg-slate-400 text-slate-950 font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center border border-white">
+                              <img src={sAvatar} alt="2nd" className={`w-11 h-11 rounded-full bg-slate-800 border-2 object-cover ${isYou ? "border-indigo-400 ring-2 ring-indigo-400" : "border-slate-300"}`} />
+                              <span className="absolute -top-1.5 -left-1.5 bg-slate-300 text-slate-950 font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center border border-white">
                                 2
                               </span>
                               {isYou && (
-                                <span className="mt-1 bg-indigo-500 text-white text-[8px] font-black uppercase px-1.5 py-0.2 rounded-sm">Jij!</span>
+                                <span className="mt-1 bg-indigo-500 text-white text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded-full">Jij</span>
                               )}
                             </div>
                             <p className="text-[11px] font-bold text-slate-200 truncate w-20 text-center flex items-center justify-center gap-1">
                               <span className="truncate">{sName.replace(/[:|~]/g, "")}</span>
                               {sVer && <span className="text-blue-400 text-[8px]">✓</span>}
                             </p>
-                            <span className="text-[10px] font-mono font-extrabold text-slate-300 mb-1.5">{secondPlace.score} pt</span>
-                            <div className="w-full h-24 rounded-t-xl bg-linear-to-b from-slate-400 to-slate-600 border-t-2 border-slate-200 flex flex-col items-center justify-center text-slate-950 shadow-md">
+                            <span className="text-[10px] font-mono font-extrabold text-slate-300 mb-1.5 tabular-nums">{secondPlace.score.toLocaleString("nl-NL")} pt</span>
+                            <div className="w-full h-24 rounded-t-2xl bg-gradient-to-b from-slate-300 to-slate-500 border-t-2 border-white/60 flex flex-col items-center justify-center text-slate-950 shadow-md">
                               <span className="font-mono text-2xl font-black">2</span>
                               <span className="text-[9px] font-black uppercase tracking-wider">Zilver</span>
                             </div>
                           </>
                         );
                       })() : (
-                        <div className="w-full h-24 rounded-t-xl bg-slate-800/40 border-t-2 border-slate-700 flex items-center justify-center text-slate-600 text-xs">
+                        <div className="w-full h-24 rounded-t-2xl bg-slate-800/40 border-t border-white/10 flex items-center justify-center text-slate-600 text-xs">
                           -
                         </div>
                       )}
@@ -2070,29 +2420,29 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                         const isYou = playerRank === 1;
                         return (
                           <>
-                            <Crown className="w-5 h-5 text-amber-400 mb-0.5 animate-bounce" />
+                            <Crown className="w-5 h-5 text-amber-300 mb-1" />
                             <div className="relative mb-2 flex flex-col items-center">
-                              <img src={fAvatar} alt="1st" className={`w-13 h-13 rounded-full bg-slate-800 border-2 ${isYou ? "border-indigo-400 ring-2 ring-indigo-400" : "border-amber-400"}`} />
+                              <img src={fAvatar} alt="1st" className={`w-13 h-13 rounded-full bg-slate-800 border-2 object-cover ${isYou ? "border-indigo-400 ring-2 ring-indigo-400" : "border-amber-300"}`} />
                               <span className="absolute -top-1.5 -left-1.5 bg-amber-400 text-slate-950 font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center border border-white">
                                 1
                               </span>
                               {isYou && (
-                                <span className="mt-1 bg-indigo-500 text-white text-[8px] font-black uppercase px-1.5 py-0.2 rounded-sm">Jij!</span>
+                                <span className="mt-1 bg-indigo-500 text-white text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded-full">Jij</span>
                               )}
                             </div>
-                            <p className="text-xs font-extrabold text-amber-300 truncate w-22 text-center flex items-center justify-center gap-1">
+                            <p className="text-xs font-extrabold text-amber-200 truncate w-22 text-center flex items-center justify-center gap-1">
                               <span className="truncate">{fName.replace(/[:|~]/g, "")}</span>
                               {fVer && <span className="text-blue-400 text-[8px]">✓</span>}
                             </p>
-                            <span className="text-[10px] font-mono font-extrabold text-amber-400 mb-1.5">{firstPlace.score} pt</span>
-                            <div className="w-full h-32 rounded-t-xl bg-linear-to-b from-amber-400 to-amber-600 border-t-2 border-amber-200 flex flex-col items-center justify-center text-slate-950 shadow-lg">
+                            <span className="text-[10px] font-mono font-extrabold text-amber-300 mb-1.5 tabular-nums">{firstPlace.score.toLocaleString("nl-NL")} pt</span>
+                            <div className="w-full h-32 rounded-t-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-amber-600 border-t-2 border-yellow-100 flex flex-col items-center justify-center text-slate-950 shadow-lg">
                               <span className="font-mono text-3xl font-black">1</span>
                               <span className="text-[9px] font-black uppercase tracking-wider">Winnaar</span>
                             </div>
                           </>
                         );
                       })() : (
-                        <div className="w-full h-32 rounded-t-xl bg-slate-800/40 border-t-2 border-slate-700 flex items-center justify-center text-slate-600 text-xs">
+                        <div className="w-full h-32 rounded-t-2xl bg-slate-800/40 border-t border-white/10 flex items-center justify-center text-slate-600 text-xs">
                           -
                         </div>
                       )}
@@ -2106,19 +2456,19 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit }:
                         return (
                           <>
                             <div className="relative mb-2 flex flex-col items-center">
-                              <img src={tAvatar} alt="3rd" className={`w-10 h-10 rounded-full bg-slate-800 border-2 ${isYou ? "border-indigo-400 ring-2 ring-indigo-400" : "border-amber-600"}`} />
+                              <img src={tAvatar} alt="3rd" className={`w-10 h-10 rounded-full bg-slate-800 border-2 object-cover ${isYou ? "border-indigo-400 ring-2 ring-indigo-400" : "border-amber-600"}`} />
                               <span className="absolute -top-1.5 -left-1.5 bg-amber-700 text-white font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center border border-white">
                                 3
                               </span>
                               {isYou && (
-                                <span className="mt-1 bg-indigo-500 text-white text-[8px] font-black uppercase px-1.5 py-0.2 rounded-sm">Jij!</span>
+                                <span className="mt-1 bg-indigo-500 text-white text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded-full">Jij</span>
                               )}
                             </div>
                             <p className="text-[11px] font-bold text-slate-300 truncate w-20 text-center flex items-center justify-center gap-1">
                               <span className="truncate">{tName.replace(/[:|~]/g, "")}</span>
                               {tVer && <span className="text-blue-400 text-[8px]">✓</span>}
                             </p>
-                            <span className="text-[10px] font-mono font-extrabold text-amber-500 mb-1.5">{thirdPlace.score} pt</span>
+                            <span className="text-[10px] font-mono font-extrabold text-amber-400 mb-1.5 tabular-nums">{thirdPlace.score.toLocaleString("nl-NL")} pt</span>
                             <div className="w-full h-20 rounded-t-xl bg-linear-to-b from-amber-600 to-amber-800 border-t-2 border-amber-400 flex flex-col items-center justify-center text-white shadow-md">
                               <span className="font-mono text-xl font-black">3</span>
                               <span className="text-[8px] font-black uppercase tracking-wider">Brons</span>

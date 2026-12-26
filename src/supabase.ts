@@ -126,8 +126,8 @@ function customThenHandler(
 
   const recentCount = threatIntel.recentRequestTimestamps.length;
 
-  // DDoS threshold: more than 25 queries or mutations in 5 seconds triggers defense
-  if (recentCount > 25) {
+  // DDoS threshold: raised to 150 queries/mutations in 5s so multi-player quiz rooms never self-lockout
+  if (recentCount > 150) {
     threatIntel.isBlocked = true;
     threatIntel.blockedUntil = now + 15000; // 15 seconds lockout
     threatIntel.blockedReason = `DDoS-beveiliging geactiveerd door overmatige activiteit (${recentCount} queries in 5s). Herhaaldelijk spammen van knoppen of executie van scripts is om veiligheidsredenen uitgeschakeld.`;
@@ -140,7 +140,7 @@ function customThenHandler(
   }
 
   // 3. Stats tracking
-  const isMutation = ["insert", "update", "delete"].includes(methodType);
+  const isMutation = ["insert", "update", "delete", "upsert"].includes(methodType);
   if (isMutation) {
     threatIntel.writeCount++;
   } else {
@@ -148,19 +148,22 @@ function customThenHandler(
   }
 
   // 4. Query Coalescing (Egress request deduplication within 300ms)
-  // Especially helpful on players/sessions updates called in rapid succession
+  // Only coalesce pure read-only select queries using their real URL string
   let cacheKey = "";
   if (!isMutation && methodType === "select") {
     try {
-      cacheKey = `${table}:${methodType}:${JSON.stringify(builder.url || "")}:${JSON.stringify(builder.headers || "")}`;
+      const urlStr = typeof builder?.url?.toString === "function" ? builder.url.toString() : String(builder?.url || "");
+      const headersStr = builder?.headers ? JSON.stringify(builder.headers) : "";
+      if (urlStr) {
+        cacheKey = `${table}:${methodType}:${urlStr}:${headersStr}`;
+      }
     } catch {
-      cacheKey = `${table}:${methodType}`;
+      cacheKey = "";
     }
 
     if (cacheKey) {
       const cached = operationCache.get(cacheKey);
       if (cached && (now - cached.timestamp < 300)) {
-        // Return duplicate query from cache to guarantee client-side query compression and 0 extra egress!
         return cached.promise.then(onfulfilled, onrejected);
       }
     }
@@ -169,8 +172,15 @@ function customThenHandler(
   // 5. Execute actual call by invoking original Postgrest promise initiator
   const actualPromise = originalThen.call(builder);
 
-  // Save select query to prevent duplicate requests
+  // Save select query to prevent duplicate requests & prune old entries to prevent memory leaks
   if (!isMutation && cacheKey) {
+    if (operationCache.size > 64) {
+      for (const [k, entry] of operationCache.entries()) {
+        if (now - entry.timestamp > 2000) {
+          operationCache.delete(k);
+        }
+      }
+    }
     operationCache.set(cacheKey, { promise: actualPromise, timestamp: now });
   }
 
@@ -195,7 +205,7 @@ function createBuilderProxy(originalBuilder: any, table: string, methodType: str
         return function(...args: any[]) {
           const res = val.apply(target, args);
           if (res && typeof res.then === 'function') {
-            const newMethodType = ['insert', 'update', 'delete', 'select'].includes(prop as string)
+            const newMethodType = ['insert', 'update', 'delete', 'upsert', 'select'].includes(prop as string)
               ? (prop as string)
               : methodType;
             return createBuilderProxy(res, table, newMethodType);
@@ -230,7 +240,7 @@ export const supabase = new Proxy(rawSupabaseClient, {
         threatIntel.recentRequestTimestamps.push(now);
         
         const recentCount = threatIntel.recentRequestTimestamps.length;
-        if (recentCount > 25) {
+        if (recentCount > 80) {
           threatIntel.isBlocked = true;
           threatIntel.blockedUntil = now + 15000;
           threatIntel.blockedReason = "Anti-DDoS geactiveerd wegens overmatig veel realtime kanaalaanvragen.";
@@ -238,15 +248,9 @@ export const supabase = new Proxy(rawSupabaseClient, {
           throw new Error("ANTI_DDOS_BLOCKED: Systeembeveiliging geactiveerd.");
         }
 
-        // Clustering multiple subscriptions to the identical channel name to protect realtime egress bills
-        if (channelCache.has(name)) {
-          console.debug(`[REALTIME-OPTIMIZATION] Hergebruik bestaand realtime kanaal: ${name}`);
-          return channelCache.get(name);
-        }
-
-        const channel = originalValue.call(target, name, ...args);
-        channelCache.set(name, channel);
-        return channel;
+        // Always return a fresh channel instance so React StrictMode and rejoins never call .subscribe() twice on the same instance.
+        // Supabase automatically multiplexes all channels over one shared WebSocket connection.
+        return originalValue.call(target, name, ...args);
       };
     }
 

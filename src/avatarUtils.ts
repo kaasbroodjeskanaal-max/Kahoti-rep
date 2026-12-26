@@ -118,7 +118,6 @@ export const AVATAR_HATS: AvatarItem[] = [
   { id: "grad", name: "Studiehoed 🎓", emoji: "🎓", yOffset: 21, size: 34 },
   { id: "helmet", name: "Helm 🪖", emoji: "🪖", yOffset: 22, size: 32 },
   { id: "ribbon", name: "Roze Strik 🎀", emoji: "🎀", yOffset: 21, size: 32 },
-  { id: "tree", name: "Kerstboom Muts 🎄", emoji: "🎄", yOffset: 16, size: 36 },
   { id: "music", name: "Muzieknoot 🎵", emoji: "🎵", yOffset: 18, size: 28 },
   { id: "bulb", name: "Gloeilamp Ideetje 💡", emoji: "💡", yOffset: 18, size: 30 },
   { id: "halo", name: "Aureool 💫", emoji: "💫", yOffset: 16, size: 32 },
@@ -127,7 +126,6 @@ export const AVATAR_HATS: AvatarItem[] = [
   // Extra Hats
   { id: "cowboy", name: "Cowboyhoed 🤠", emoji: "🤠", yOffset: 20, size: 34 },
   { id: "party", name: "Feestmuts 🥳", emoji: "🥳", yOffset: 20, size: 34 },
-  { id: "santa", name: "Kerstmuts 🎅", emoji: "🎅", yOffset: 18, size: 34 },
   { id: "sunhat", name: "Zonnehoed 👒", emoji: "👒", yOffset: 20, size: 34 },
   { id: "flower", name: "Bloem 🌸", emoji: "🌸", yOffset: 18, size: 30 },
   { id: "mushroom", name: "Paddenstoel 🍄", emoji: "🍄", yOffset: 18, size: 32 },
@@ -176,7 +174,7 @@ export const AVATAR_GRADIENTS: GradientOption[] = [
 export interface AvatarPreset {
   id: string;
   name: string;
-  category: "all" | "christmas" | "animals" | "scifi" | "food" | "heroes";
+  category: "all" | "animals" | "scifi" | "food" | "heroes";
   emojiBadge: string;
   baseIdx: number;
   hatIdx: number;
@@ -187,13 +185,6 @@ export interface AvatarPreset {
 }
 
 export const AVATAR_PRESETS: AvatarPreset[] = [
-  // 🎄 Kerstmis Event Presets
-  { id: "santa_claus", name: "Kerstman", category: "christmas", emojiBadge: "🎅✨", baseIdx: 27, hatIdx: 15, accIdx: 7, gradIdx: 5, suggestedName: "Kerstman", tagline: "Brengt cadeautjes en de hoogste scores!" },
-  { id: "rudolf_reindeer", name: "Rudolf Rendier", category: "christmas", emojiBadge: "🦌🔴", baseIdx: 26, hatIdx: 17, accIdx: 14, gradIdx: 2, suggestedName: "RudolfRendier", tagline: "Leidt de groep met een felrode neus!" },
-  { id: "christmas_tree", name: "Kerstboom", category: "christmas", emojiBadge: "🎄⭐", baseIdx: 43, hatIdx: 7, accIdx: 7, gradIdx: 2, suggestedName: "Kerstboom", tagline: "Schittert met duizend gouden lichtjes" },
-  { id: "frosty_snowman", name: "Frosty Sneeuwpop", category: "christmas", emojiBadge: "⛄🎩", baseIdx: 34, hatIdx: 2, accIdx: 1, gradIdx: 0, suggestedName: "FrostySneeuw", tagline: "Houdt het hoofd ijskoud en gefocust" },
-  { id: "christmas_elf", name: "Vrolijke Kerstelf", category: "christmas", emojiBadge: "🧝🎁", baseIdx: 13, hatIdx: 14, accIdx: 10, gradIdx: 2, suggestedName: "KerstElf", tagline: "Maakt razendsnel de juiste antwoorden klaar" },
-  { id: "gingerbread_champ", name: "Kerstkoekje", category: "christmas", emojiBadge: "🍪🎅", baseIdx: 17, hatIdx: 15, accIdx: 11, gradIdx: 8, suggestedName: "GemberKoek", tagline: "Knapperig, feestelijk en niet te stoppen" },
 
   // Animals
   { id: "king_lion", name: "Koning Leeuw", category: "animals", emojiBadge: "🦁👑", baseIdx: 5, hatIdx: 1, accIdx: 0, gradIdx: 8, suggestedName: "KoningLeeuw", tagline: "Onbetwiste heerser van het speelveld" },
@@ -206,25 +197,25 @@ export const AVATAR_PRESETS: AvatarPreset[] = [
   { id: "teddy_king", name: "Knuffel Beer", category: "animals", emojiBadge: "🐻👑", baseIdx: 27, hatIdx: 1, accIdx: 8, gradIdx: 4, suggestedName: "KnuffelBeer", tagline: "Zachtaardig maar onverslaanbaar" },
   { id: "turbo_bunny", name: "Turbo Haas", category: "animals", emojiBadge: "🐰🕶️", baseIdx: 28, hatIdx: 3, accIdx: 1, gradIdx: 2, suggestedName: "TurboHaas", tagline: "Reageert sneller dan het geluid" },
   { id: "koala_chill", name: "Chill Koala", category: "animals", emojiBadge: "🐨👑", baseIdx: 32, hatIdx: 1, accIdx: 1, gradIdx: 6, suggestedName: "KoalaKoning", tagline: "Vriendelijk en rustig naar de winst" },
-  { id: "frog_party", name: "Party Kikker", category: "animals", emojiBadge: "🐸🥳", baseIdx: 33, hatIdx: 14, accIdx: 0, gradIdx: 2, suggestedName: "PartyFrog", tagline: "Springt feestend over alle scores heen" },
-  { id: "wolf_leader", name: "Alfa Wolf", category: "animals", emojiBadge: "🐺🔥", baseIdx: 31, hatIdx: 11, accIdx: 17, gradIdx: 5, suggestedName: "AlfaWolf", tagline: "Leidt de troep met scherpe intelligentie" },
+  { id: "frog_party", name: "Party Kikker", category: "animals", emojiBadge: "🐸🥳", baseIdx: 33, hatIdx: 13, accIdx: 0, gradIdx: 2, suggestedName: "PartyFrog", tagline: "Springt feestend over alle scores heen" },
+  { id: "wolf_leader", name: "Alfa Wolf", category: "animals", emojiBadge: "🐺🔥", baseIdx: 31, hatIdx: 10, accIdx: 17, gradIdx: 5, suggestedName: "AlfaWolf", tagline: "Leidt de troep met scherpe intelligentie" },
 
   // Sci-Fi & Fantasie
   { id: "cyber_robot", name: "Cyber Bot", category: "scifi", emojiBadge: "🤖🥽", baseIdx: 1, hatIdx: 0, accIdx: 3, gradIdx: 7, suggestedName: "CyberBot", tagline: "Bliksemsnelle computerberekeningen" },
-  { id: "magic_unicorn", name: "Sterren Eenhoorn", category: "scifi", emojiBadge: "🦄💫", baseIdx: 6, hatIdx: 10, accIdx: 7, gradIdx: 3, suggestedName: "MagieEenhoorn", tagline: "Glinstert naar de eerste plek" },
+  { id: "magic_unicorn", name: "Sterren Eenhoorn", category: "scifi", emojiBadge: "🦄💫", baseIdx: 6, hatIdx: 9, accIdx: 7, gradIdx: 3, suggestedName: "MagieEenhoorn", tagline: "Glinstert naar de eerste plek" },
   { id: "professor_alien", name: "Alien Prof", category: "scifi", emojiBadge: "👽🎓", baseIdx: 3, hatIdx: 4, accIdx: 2, gradIdx: 6, suggestedName: "AlienBrein", tagline: "Weet antwoorden uit andere dimensies" },
-  { id: "fire_dragon", name: "Vuurdraak", category: "scifi", emojiBadge: "🐲🔥", baseIdx: 10, hatIdx: 11, accIdx: 0, gradIdx: 5, suggestedName: "DrakenVuur", tagline: "Verbrandt elke moeilijke vraag" },
-  { id: "lucky_ghost", name: "Spookje", category: "scifi", emojiBadge: "👻💫", baseIdx: 2, hatIdx: 10, accIdx: 7, gradIdx: 3, suggestedName: "SpookKoning", tagline: "Zweeft geruisloos naar de zege" },
-  { id: "diamond_spark", name: "Diamant Magie", category: "scifi", emojiBadge: "💎✨", baseIdx: 74, hatIdx: 21, accIdx: 9, gradIdx: 3, suggestedName: "DiamantBrein", tagline: "Fonkelend meesterbrein van het spel" },
+  { id: "fire_dragon", name: "Vuurdraak", category: "scifi", emojiBadge: "🐲🔥", baseIdx: 10, hatIdx: 10, accIdx: 0, gradIdx: 5, suggestedName: "DrakenVuur", tagline: "Verbrandt elke moeilijke vraag" },
+  { id: "lucky_ghost", name: "Spookje", category: "scifi", emojiBadge: "👻💫", baseIdx: 2, hatIdx: 9, accIdx: 7, gradIdx: 3, suggestedName: "SpookKoning", tagline: "Zweeft geruisloos naar de zege" },
+  { id: "diamond_spark", name: "Diamant Magie", category: "scifi", emojiBadge: "💎✨", baseIdx: 74, hatIdx: 19, accIdx: 9, gradIdx: 3, suggestedName: "DiamantBrein", tagline: "Fonkelend meesterbrein van het spel" },
   { id: "ufo_pilot", name: "UFO Piloot", category: "scifi", emojiBadge: "🛸👾", baseIdx: 72, hatIdx: 0, accIdx: 3, gradIdx: 7, suggestedName: "UFOPiloot", tagline: "Komt uit het heelal om te domineren" },
 
   // Eten & Fun
   { id: "cheese_boss", name: "Kaasbaas", category: "food", emojiBadge: "🧀👑", baseIdx: 25, hatIdx: 1, accIdx: 0, gradIdx: 8, suggestedName: "Kaasbaas", tagline: "De lekkerste en slimste quizbaas" },
-  { id: "party_pizza", name: "Feest Pizza", category: "food", emojiBadge: "🍕🎈", baseIdx: 15, hatIdx: 12, accIdx: 0, gradIdx: 1, suggestedName: "PizzaParty", tagline: "Altijd in voor een feestelijke winst" },
+  { id: "party_pizza", name: "Feest Pizza", category: "food", emojiBadge: "🍕🎈", baseIdx: 15, hatIdx: 11, accIdx: 0, gradIdx: 1, suggestedName: "PizzaParty", tagline: "Altijd in voor een feestelijke winst" },
   { id: "avocado_pro", name: "Turbo Avocado", category: "food", emojiBadge: "🥑🕶️", baseIdx: 18, hatIdx: 3, accIdx: 1, gradIdx: 2, suggestedName: "TurboAvocado", tagline: "Boordevol gezonde quizenergie" },
   { id: "donut_king", name: "Donut Koning", category: "food", emojiBadge: "🍩👑", baseIdx: 16, hatIdx: 1, accIdx: 0, gradIdx: 1, suggestedName: "DonutKoning", tagline: "Geen enkel gaatje in de kennis" },
   { id: "burger_hero", name: "Burger Baas", category: "food", emojiBadge: "🍔🧢", baseIdx: 22, hatIdx: 3, accIdx: 1, gradIdx: 5, suggestedName: "BurgerBaas", tagline: "Smult van hoge scores" },
-  { id: "taco_champ", name: "Taco Maestro", category: "food", emojiBadge: "🌮🤠", baseIdx: 47, hatIdx: 13, accIdx: 1, gradIdx: 1, suggestedName: "TacoMaestro", tagline: "Knapperige antwoorden, pittige score" },
+  { id: "taco_champ", name: "Taco Maestro", category: "food", emojiBadge: "🌮🤠", baseIdx: 47, hatIdx: 12, accIdx: 1, gradIdx: 1, suggestedName: "TacoMaestro", tagline: "Knapperige antwoorden, pittige score" },
   { id: "popcorn_star", name: "Popcorn Star", category: "food", emojiBadge: "🍿🕶️", baseIdx: 48, hatIdx: 3, accIdx: 1, gradIdx: 8, suggestedName: "PopcornStar", tagline: "Popt meteen door naar de eerste plaats" },
 
   // Helden, Sport & Gaming
@@ -232,11 +223,10 @@ export const AVATAR_PRESETS: AvatarPreset[] = [
   { id: "soccer_champ", name: "Voetbal Held", category: "heroes", emojiBadge: "⚽👑", baseIdx: 19, hatIdx: 1, accIdx: 1, gradIdx: 2, suggestedName: "VoetbalHeld", tagline: "Scoort altijd in de slotminuten" },
   { id: "astro_earth", name: "Wereld Reiziger", category: "heroes", emojiBadge: "🌍🎓", baseIdx: 0, hatIdx: 4, accIdx: 1, gradIdx: 0, suggestedName: "WereldWijze", tagline: "Kennis over alle uithoeken van de aarde" },
   { id: "pro_gamer", name: "Pro Gamer", category: "heroes", emojiBadge: "🎮🎧", baseIdx: 60, hatIdx: 3, accIdx: 4, gradIdx: 7, suggestedName: "ProGamer", tagline: "Ongeëvenaarde reflexen en focus" },
-  { id: "rocket_speed", name: "Raket Piloot", category: "heroes", emojiBadge: "🚀🌟", baseIdx: 66, hatIdx: 21, accIdx: 7, gradIdx: 0, suggestedName: "RaketPiloot", tagline: "Schiet regelrecht naar de sterren" },
+  { id: "rocket_speed", name: "Raket Piloot", category: "heroes", emojiBadge: "🚀🌟", baseIdx: 66, hatIdx: 19, accIdx: 7, gradIdx: 0, suggestedName: "RaketPiloot", tagline: "Schiet regelrecht naar de sterren" },
 ];
 
 const FUN_NAME_PREFIXES = [
-  "Kerst", "Sneeuw", "Jingle", "Frosty", "Rudolf", "Noel", "Winter", "Feest",
   "Turbo", "Super", "Koning", "Mega", "Kapitein", "Dokter", "Professor",
   "Flits", "Snelle", "Gouden", "Kosmische", "Machtige", "Ninja", "Chille",
   "Dappere", "Slimme", "Vrolijke", "Koele", "Wonder", "Vliegende",
@@ -244,7 +234,6 @@ const FUN_NAME_PREFIXES = [
 ];
 
 const FUN_NAME_NOUNS = [
-  "Kerstman", "Rendier", "Sneeuwpop", "Kerstelf", "Kerstboom", "Cadeau",
   "Tijger", "Panda", "Dino", "Robot", "Kat", "Leeuw", "Alien", "Koekje",
   "Kaasbaas", "Brein", "Raket", "Kampioen", "Held", "Vos", "Tovenaar",
   "Ster", "Vogel", "Dolfijn", "Draak", "Ninja", "Cheetah", "Koning",
@@ -346,10 +335,6 @@ export const DICEBEAR_STYLES: DiceBearStyleOption[] = [
 
 export const DICEBEAR_BACKGROUNDS: DiceBearBgOption[] = [
   { id: "transparent", name: "Geen", hex: "", colorClass: "bg-white/20 border-dashed" },
-  { id: "b91c1c", name: "Kerstrood 🎄", hex: "b91c1c", colorClass: "bg-[#b91c1c]" },
-  { id: "15803d", name: "Denneboom 🌲", hex: "15803d", colorClass: "bg-[#15803d]" },
-  { id: "eab308", name: "Glinstergoud ⭐", hex: "eab308", colorClass: "bg-[#eab308]" },
-  { id: "38bdf8", name: "Wintervorst ❄️", hex: "38bdf8", colorClass: "bg-[#38bdf8]" },
   { id: "b6e3f4", name: "Hemelsblauw", hex: "b6e3f4", colorClass: "bg-[#b6e3f4]" },
   { id: "c0aede", name: "Zacht Paars", hex: "c0aede", colorClass: "bg-[#c0aede]" },
   { id: "ffd5dc", name: "Bloesemroze", hex: "ffd5dc", colorClass: "bg-[#ffd5dc]" },
@@ -357,13 +342,12 @@ export const DICEBEAR_BACKGROUNDS: DiceBearBgOption[] = [
   { id: "ffdfbf", name: "Zon Oranje", hex: "ffdfbf", colorClass: "bg-[#ffdfbf]" },
   { id: "d1d4f9", name: "Lavendel", hex: "d1d4f9", colorClass: "bg-[#d1d4f9]" },
   { id: "e2e8f0", name: "Cool Grijs", hex: "e2e8f0", colorClass: "bg-[#e2e8f0]" },
+  { id: "eab308", name: "Goudgeel", hex: "eab308", colorClass: "bg-[#eab308]" },
+  { id: "38bdf8", name: "Oceaanblauw", hex: "38bdf8", colorClass: "bg-[#38bdf8]" },
 ];
 
 export const DICEBEAR_POPULAR_SEEDS: Record<string, { seed: string; name: string }[]> = {
   bottts: [
-    { seed: "RoboSanta", name: "RoboSint" },
-    { seed: "FrostBot", name: "FrostBot" },
-    { seed: "JingleBot", name: "JingleBot" },
     { seed: "Sparky", name: "Sparky" },
     { seed: "Gizmo", name: "Gizmo" },
     { seed: "Cyber", name: "Cyber" },
@@ -375,10 +359,6 @@ export const DICEBEAR_POPULAR_SEEDS: Record<string, { seed: string; name: string
     { seed: "Glitch", name: "Glitch" },
   ],
   adventurer: [
-    { seed: "Santa", name: "Kerstman" },
-    { seed: "Noel", name: "Noel" },
-    { seed: "Holly", name: "Holly" },
-    { seed: "Nicholas", name: "Nicolaas" },
     { seed: "Aria", name: "Aria" },
     { seed: "Leo", name: "Leo" },
     { seed: "Finn", name: "Finn" },

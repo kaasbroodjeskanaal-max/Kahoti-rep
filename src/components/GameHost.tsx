@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useRef } from "react";
 import { supabase } from "../supabase";
-import { Quiz, GameSession, Player, Question, checkIsCorrect, getThemeConfig } from "../types";
-import { Users, Play, Award, ArrowRight, RefreshCw, LogOut, Check, Clock, Sparkles, Trophy, Lock, Unlock, X, Sliders, Download, Flame, Crown, Medal, PartyPopper, BarChart3, Zap, Dices, Snowflake, Sun, Palmtree, Ghost, Music, Gamepad2, ListOrdered, Search, Volume2, VolumeX, Bell } from "lucide-react";
+import { Quiz, GameSession, Player, Question, checkIsCorrect, calculateQuestionPoints, getThemeConfig } from "../types";
+import { Users, Play, Award, ArrowRight, RefreshCw, LogOut, Check, Clock, Sparkles, Trophy, Lock, Unlock, X, Sliders, Download, Flame, Crown, Medal, PartyPopper, BarChart3, Zap, Dices, Snowflake, Sun, Palmtree, Ghost, Music, Gamepad2, ListOrdered, Search, Volume2, VolumeX, QrCode, Maximize2, Minimize2, Copy, Share2 } from "lucide-react";
 import confetti from "canvas-confetti";
 import { motion, AnimatePresence } from "motion/react";
 import SnowEffect from "./SnowEffect";
 import { parseNicknameAndAvatar, parseQuizTitle, ShapeIcon } from "../avatarUtils";
 import { translations } from "../translations";
 import { sfx } from "../soundManager";
+import { toast } from "./Toast";
 
 interface GameHostProps {
   lang?: "nl" | "en";
@@ -52,6 +53,8 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
   const introCountdownTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isFetchingSessionAndPlayersRef = useRef(false);
   const initialFetchDoneRef = useRef(false);
+  const prevPlayerCountRef = useRef(0);
+  const realtimeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // States & refs for automatic un-pausable video playback (intro & slotvideo)
   const hostIntroVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -59,9 +62,43 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
   const [isHostIntroMuted, setIsHostIntroMuted] = useState(false);
   const [isHostOutroMuted, setIsHostOutroMuted] = useState(false);
 
+  // Fullscreen, QR Code Modal & Link Copying States
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    return () => document.removeEventListener("fullscreenchange", handleFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch (e) {
+      console.warn("Fullscreen toggle failed", e);
+    }
+  };
+
+  const copyJoinLink = () => {
+    const joinUrl = `${window.location.origin}/?pin=${code}`;
+    navigator.clipboard.writeText(joinUrl);
+    setCopiedLink(true);
+    toast.success("Directe deel-link gekopieerd naar klembord!");
+    setTimeout(() => setCopiedLink(false), 2500);
+  };
+
   // States & ref for background lobby music
   const [selectedLobbyMusicUrl, setSelectedLobbyMusicUrl] = useState(() => {
-    return quiz.lobbyMusicUrl || quiz.questions?.[0]?.lobbyMusicUrl || "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3";
+    const raw = quiz.lobbyMusicUrl || quiz.questions?.[0]?.lobbyMusicUrl || "";
+    return (!raw || raw.includes("Timeline")) ? "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3" : raw;
   });
   const lobbyAudioRef = useRef<HTMLAudioElement | null>(null);
   const questionAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -69,7 +106,8 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
   useEffect(() => {
     if (!sessionId) return;
     const initLobbyMusic = async () => {
-      const defaultMusic = quiz.lobbyMusicUrl || quiz.questions?.[0]?.lobbyMusicUrl || "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3";
+      const raw = quiz.lobbyMusicUrl || quiz.questions?.[0]?.lobbyMusicUrl || "";
+      const defaultMusic = (!raw || raw.includes("Timeline")) ? "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3" : raw;
       try {
         await fetch(`/api/session-music/${sessionId}`, {
           method: "POST",
@@ -339,9 +377,10 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
         }));
         
         // Play audio cue when a new player joins the lobby
-        if (initialFetchDoneRef.current && list.length > players.length) {
+        if (initialFetchDoneRef.current && list.length > prevPlayerCountRef.current) {
           sfx.playLobbyJoin();
         }
+        prevPlayerCountRef.current = list.length;
 
         setPlayers(list);
         initialFetchDoneRef.current = true;
@@ -357,25 +396,38 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
     if (!sessionId) return;
 
     fetchSessionAndPlayers();
-    const interval = setInterval(fetchSessionAndPlayers, 1500);
+    const interval = setInterval(fetchSessionAndPlayers, 2500);
+
+    const scheduleRealtimeFetch = () => {
+      if (realtimeDebounceRef.current) return;
+      realtimeDebounceRef.current = setTimeout(() => {
+        realtimeDebounceRef.current = null;
+        fetchSessionAndPlayers();
+      }, 280);
+    };
 
     // Dynamic Realtime connection
+    const channelTopic = `session-host-${sessionId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const realtimeChannel = supabase
-      .channel(`session-host-${sessionId}`)
+      .channel(channelTopic)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "sessions", filter: `id=eq.${sessionId}` },
-        () => fetchSessionAndPlayers()
+        scheduleRealtimeFetch
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "players", filter: `session_id=eq.${sessionId}` },
-        () => fetchSessionAndPlayers()
+        scheduleRealtimeFetch
       )
       .subscribe();
 
     return () => {
       clearInterval(interval);
+      if (realtimeDebounceRef.current) {
+        clearTimeout(realtimeDebounceRef.current);
+        realtimeDebounceRef.current = null;
+      }
       supabase.removeChannel(realtimeChannel);
     };
   }, [sessionId]);
@@ -441,7 +493,7 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
         const duration = session.questionDuration ?? currentQuestion.timeLimit ?? 20;
         const currentSecondsLeft = Math.max(0, duration - Math.floor(elapsedMs / 1000));
         
-        setTimeLeft(currentSecondsLeft);
+        setTimeLeft((prev) => (prev === currentSecondsLeft ? prev : currentSecondsLeft));
 
         if (currentSecondsLeft <= 0) {
           if (timerRef.current) clearInterval(timerRef.current);
@@ -476,100 +528,112 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
   }, [answeredCount, totalActives, session?.status]);
 
   const autoTransitionToAnswer = async () => {
-    if (!sessionId || !currentQuestion || !session) return;
+    if (!sessionId || !session) return;
+    const targetQIndex = session.currentQuestionIndex;
+    const targetQuestion = quiz.questions[targetQIndex];
+    if (!targetQuestion) return;
 
     // Prevent duplicate processing of the same question index
-    if (processedQuestionIndexRef.current === session.currentQuestionIndex) {
+    if (processedQuestionIndexRef.current === targetQIndex) {
       return;
     }
-    processedQuestionIndexRef.current = session.currentQuestionIndex;
+    processedQuestionIndexRef.current = targetQIndex;
 
     try {
       // Fetch latest players directly from database to prevent batch state lagging
-      const { data: latestPlayers } = await supabase
+      const { data: latestPlayers, error: latestErr } = await supabase
         .from("players")
         .select("*")
         .eq("session_id", sessionId);
 
+      if (latestErr) {
+        console.error("Fout bij ophalen spelers voor puntentelling:", latestErr);
+        processedQuestionIndexRef.current = null;
+        return;
+      }
+
       if (latestPlayers && latestPlayers.length > 0) {
-        // Build detailed correctness history metrics for this question
-        const currentQIndex = session.currentQuestionIndex;
-        const playerAnswers: PlayerAnswerRecord[] = latestPlayers.map((p) => {
-          let isCorrect = checkIsCorrect(p.current_answer_index, currentQuestion);
-          let finalEarned = 0;
-          const currentScore = Math.round(Number(p.score) || 0);
-          let scoreAfter = currentScore;
-
-          if (currentQuestion.questionType === "wheel_spin") {
-            const selectedIndex = p.current_answer_index;
-            isCorrect = selectedIndex !== null && selectedIndex !== undefined && selectedIndex >= 0;
-            if (isCorrect && selectedIndex !== null && selectedIndex !== undefined && selectedIndex < currentQuestion.options.length) {
-              const optionText = currentQuestion.options[selectedIndex];
-              const textToAnalyze = optionText.toLowerCase();
-              let pointsEarned = 0;
-              if (textToAnalyze.includes("bankroet") || textToAnalyze.includes("verlies alles") || textToAnalyze.includes("bankrupt") || textToAnalyze.includes("alles kwijt")) {
-                scoreAfter = 0;
-                pointsEarned = -currentScore;
-              } else if (textToAnalyze.includes("verdubbel") || textToAnalyze.includes("double") || textToAnalyze.includes("x2") || textToAnalyze.includes("vermenigvuldig")) {
-                pointsEarned = currentScore;
-                scoreAfter = currentScore * 2;
-              } else if (textToAnalyze.includes("gelijkspel") || textToAnalyze.includes("geen verandering") || textToAnalyze.includes("gelijk") || textToAnalyze.includes("niks") || textToAnalyze.includes("niets")) {
-                pointsEarned = 0;
-                scoreAfter = currentScore;
-              } else {
-                const numberMatches = optionText.match(/[-+]?\s*\d+/g);
-                if (numberMatches && numberMatches.length > 0) {
-                  let parsedValue = parseInt(numberMatches[0].replace(/\s+/g, ""), 10);
-                  if (!isNaN(parsedValue)) {
-                    if (textToAnalyze.includes("min ") || textToAnalyze.includes("minus") || textToAnalyze.includes("verlies")) {
-                      parsedValue = -Math.abs(parsedValue);
-                    }
-                    pointsEarned = parsedValue;
-                    scoreAfter = Math.max(0, currentScore + pointsEarned);
-                  }
-                } else {
-                  pointsEarned = 300;
-                  scoreAfter = currentScore + pointsEarned;
-                }
-              }
-              finalEarned = Math.round(pointsEarned);
-              scoreAfter = Math.round(scoreAfter);
-            }
-          } else {
-            const maxPoints = currentQuestion.points || 1000;
-            const responseTime = p.current_answer_time || 0;
-            const timeLimitMs = (currentQuestion.timeLimit || 20) * 1000;
-            const speedRatio = Math.min(1, Math.max(0, responseTime / timeLimitMs));
-            const pointsEarned = isCorrect ? Math.round(maxPoints * (1 - (speedRatio / 2))) : 0;
-
-            const currentStreak = Math.round(Number(p.streak) || 0);
-            const newStreak = isCorrect ? currentStreak + 1 : 0;
-            const streakBonus = newStreak > 2 ? Math.min((newStreak - 2) * 50, 250) : 0;
-            finalEarned = pointsEarned > 0 ? Math.round(pointsEarned + streakBonus) : 0;
-            scoreAfter = Math.round(currentScore + finalEarned);
-          }
+        const computedUpdates = latestPlayers.map((p) => {
+          const scoreBefore = Math.max(0, Math.round(Number(p.score) || 0));
+          const streakBefore = Math.max(0, Math.round(Number(p.streak) || 0));
+          const { isCorrect, pointsEarned, newScore, newStreak } = calculateQuestionPoints(
+            targetQuestion,
+            scoreBefore,
+            streakBefore,
+            p.current_answer_index,
+            p.current_answer_time
+          );
 
           return {
-            playerId: p.id,
-            nickname: p.nickname,
-            answeredIndex: p.current_answer_index,
-            isCorrect,
-            scoreBefore: currentScore,
-            scoreAfter,
-            pointsEarned: finalEarned,
+            player: p,
+            record: {
+              playerId: p.id,
+              nickname: p.nickname,
+              answeredIndex: p.current_answer_index,
+              isCorrect,
+              scoreBefore,
+              scoreAfter: newScore,
+              pointsEarned,
+            } as PlayerAnswerRecord,
+            newScore,
+            newStreak,
           };
         });
 
+        // Persist all player scores FIRST in safe chunks (with 1 retry) so players see exact updated scores when show_answer opens
+        const chunkSize = 8;
+        for (let i = 0; i < computedUpdates.length; i += chunkSize) {
+          const chunk = computedUpdates.slice(i, i + chunkSize);
+          await Promise.all(
+            chunk.map(async ({ player, newScore, newStreak }) => {
+              const payload = {
+                score: Math.round(newScore),
+                streak: Math.round(newStreak),
+              };
+              const { error: updErr } = await supabase
+                .from("players")
+                .update(payload)
+                .eq("id", player.id)
+                .eq("session_id", sessionId);
+              if (updErr) {
+                console.warn("Score update retry voor speler", player.id, updErr);
+                await supabase
+                  .from("players")
+                  .update(payload)
+                  .eq("id", player.id)
+                  .eq("session_id", sessionId);
+              }
+            })
+          );
+        }
+
+        // Update local player state immediately with confirmed computed scores
+        setPlayers((prev) =>
+          prev.map((pl) => {
+            const match = computedUpdates.find((u) => u.player.id === pl.id);
+            if (!match) return pl;
+            return {
+              ...pl,
+              score: match.newScore,
+              streak: match.newStreak,
+              currentAnswerIndex: match.player.current_answer_index,
+              currentAnswerTime: match.player.current_answer_time,
+            };
+          })
+        );
+
+        const playerAnswers = computedUpdates.map((u) => u.record);
         const answeredCorrectCount = playerAnswers.filter((pa) => pa.isCorrect).length;
         const totalPlayersCount = playerAnswers.length;
-        const percentageCorrect = totalPlayersCount > 0 ? Math.round((answeredCorrectCount / totalPlayersCount) * 100) : 0;
+        const percentageCorrect =
+          totalPlayersCount > 0 ? Math.round((answeredCorrectCount / totalPlayersCount) * 100) : 0;
 
         const newRecord: QuestionHistoryRecord = {
-          questionIndex: currentQIndex,
-          questionText: currentQuestion.questionText,
-          correctOptionIndex: currentQuestion.correctOptionIndex,
-          correctOptionIndices: currentQuestion.correctOptionIndices,
-          options: currentQuestion.options,
+          questionIndex: targetQIndex,
+          questionText: targetQuestion.questionText,
+          correctOptionIndex: targetQuestion.correctOptionIndex,
+          correctOptionIndices: targetQuestion.correctOptionIndices,
+          options: targetQuestion.options,
           playerAnswers,
           answeredCorrectCount,
           totalPlayers: totalPlayersCount,
@@ -577,50 +641,25 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
         };
 
         setQuizHistory((prev) => {
-          const updated = { ...prev, [currentQIndex]: newRecord };
-          localStorage.setItem(`quiz_history_${sessionId}`, JSON.stringify(updated));
+          const updated = { ...prev, [targetQIndex]: newRecord };
+          try {
+            localStorage.setItem(`quiz_history_${sessionId}`, JSON.stringify(updated));
+          } catch {
+            // ignore storage quota errors on mobile/iPad
+          }
           return updated;
         });
-
-        // Set session status to show_answer immediately so clients see answer screen first
-        setSession((prev) => prev ? { ...prev, status: "show_answer" } : null);
-        await supabase
-          .from("sessions")
-          .update({ status: "show_answer" })
-          .eq("id", sessionId);
-
-        // Update all players in parallel with rounded whole integers
-        await Promise.all(
-          latestPlayers.map((p) => {
-            const playerObj: Player = {
-              id: p.id,
-              nickname: p.nickname,
-              score: Math.round(Number(p.score) || 0),
-              streak: Math.round(Number(p.streak) || 0),
-              currentAnswerIndex: p.current_answer_index,
-              currentAnswerTime: p.current_answer_time,
-              isHost: p.is_host,
-              joinedAt: p.joined_at,
-            };
-            const { newScore, newStreak } = calculatePlayerPointsAndStreak(playerObj);
-            return supabase
-              .from("players")
-              .update({
-                score: Math.round(newScore),
-                streak: Math.round(newStreak),
-              })
-              .eq("id", p.id);
-          })
-        );
-      } else {
-        setSession((prev) => prev ? { ...prev, status: "show_answer" } : null);
-        await supabase
-          .from("sessions")
-          .update({ status: "show_answer" })
-          .eq("id", sessionId);
       }
+
+      // Now transition session status to show_answer so every client sees the already-saved score
+      setSession((prev) => (prev ? { ...prev, status: "show_answer" } : null));
+      await supabase
+        .from("sessions")
+        .update({ status: "show_answer" })
+        .eq("id", sessionId);
     } catch (err) {
       console.error("Fout tijdens autoTransitionToAnswer:", err);
+      processedQuestionIndexRef.current = null;
     }
   };
 
@@ -704,75 +743,6 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
     }
   };
 
-  const calculatePlayerPointsAndStreak = (player: Player) => {
-    const currentScore = Math.round(Number(player.score) || 0);
-    const currentStreak = Math.round(Number(player.streak) || 0);
-    if (!currentQuestion) return { newScore: currentScore, newStreak: 0, pointsEarned: 0 };
-
-    if (currentQuestion.questionType === "wheel_spin") {
-      const selectedIndex = player.currentAnswerIndex;
-      const hasAnswered = selectedIndex !== null && selectedIndex !== undefined && selectedIndex >= 0;
-      if (hasAnswered && selectedIndex !== null && selectedIndex !== undefined && selectedIndex < currentQuestion.options.length) {
-        const optionText = currentQuestion.options[selectedIndex];
-        const textToAnalyze = optionText.toLowerCase();
-        let pointsEarned = 0;
-        let scoreAfter = currentScore;
-        if (textToAnalyze.includes("bankroet") || textToAnalyze.includes("verlies alles") || textToAnalyze.includes("bankrupt") || textToAnalyze.includes("alles kwijt")) {
-          scoreAfter = 0;
-          pointsEarned = -currentScore;
-        } else if (textToAnalyze.includes("verdubbel") || textToAnalyze.includes("double") || textToAnalyze.includes("x2") || textToAnalyze.includes("vermenigvuldig")) {
-          pointsEarned = currentScore;
-          scoreAfter = currentScore * 2;
-        } else if (textToAnalyze.includes("gelijkspel") || textToAnalyze.includes("geen verandering") || textToAnalyze.includes("gelijk") || textToAnalyze.includes("niks") || textToAnalyze.includes("niets")) {
-          pointsEarned = 0;
-          scoreAfter = currentScore;
-        } else {
-          const numberMatches = optionText.match(/[-+]?\s*\d+/g);
-          if (numberMatches && numberMatches.length > 0) {
-            let parsedValue = parseInt(numberMatches[0].replace(/\s+/g, ""), 10);
-            if (!isNaN(parsedValue)) {
-              if (textToAnalyze.includes("min ") || textToAnalyze.includes("minus") || textToAnalyze.includes("verlies")) {
-                parsedValue = -Math.abs(parsedValue);
-              }
-              pointsEarned = parsedValue;
-              scoreAfter = Math.max(0, currentScore + pointsEarned);
-            }
-          } else {
-            pointsEarned = 300;
-            scoreAfter = currentScore + pointsEarned;
-          }
-        }
-        return {
-          newScore: Math.round(scoreAfter),
-          newStreak: currentStreak,
-          pointsEarned: Math.round(pointsEarned),
-        };
-      }
-      return { newScore: currentScore, newStreak: currentStreak, pointsEarned: 0 };
-    }
-
-    const isCorrect = checkIsCorrect(player.currentAnswerIndex, currentQuestion);
-    let pointsEarned = 0;
-
-    if (isCorrect) {
-      const maxPoints = currentQuestion.points || 1000;
-      const responseTime = player.currentAnswerTime || 0;
-      const timeLimitMs = (currentQuestion.timeLimit || 20) * 1000;
-      const speedRatio = Math.min(1, Math.max(0, responseTime / timeLimitMs));
-      pointsEarned = Math.round(maxPoints * (1 - (speedRatio / 2)));
-    }
-
-    const newStreak = isCorrect ? currentStreak + 1 : 0;
-    const streakBonus = newStreak > 2 ? Math.min((newStreak - 2) * 50, 250) : 0;
-    const finalEarned = pointsEarned > 0 ? Math.round(pointsEarned + streakBonus) : 0;
-
-    return {
-      newScore: Math.round(Math.max(0, currentScore + finalEarned)),
-      newStreak: Math.round(newStreak),
-      pointsEarned: finalEarned,
-    };
-  };
-
   const handleGoToLeaderboard = async () => {
     if (!sessionId) return;
     try {
@@ -791,7 +761,6 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
     setIsSkippingLeaderboard(true);
     setIsTransitioning(true);
     isTransitioningRef.current = true;
-    processedQuestionIndexRef.current = null;
     try {
       // Progress immediately as player scores are already processed
       const nextIdx = session.currentQuestionIndex + 1;
@@ -887,7 +856,6 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
 
     setIsTransitioning(true);
     isTransitioningRef.current = true;
-    processedQuestionIndexRef.current = null;
     try {
       if (isLast) {
         setSession((prev) => prev ? { ...prev, status: "ended", currentQuestionIndex: 0 } : null);
@@ -1066,9 +1034,10 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
         // Epic golden victory screen loop
         const duration = 5 * 1000;
         const animationEnd = Date.now() + duration;
+        const colors = ["#fbbf24", "#f59e0b", "#ffffff"];
         const frame = () => {
-          confetti({ particleCount: 5, angle: 60, spread: 55, origin: { x: 0, y: 0.8 }, colors: ["#fbbf24", "#f59e0b", "#ffffff"], zIndex: 99999 });
-          confetti({ particleCount: 5, angle: 120, spread: 55, origin: { x: 1, y: 0.8 }, colors: ["#fbbf24", "#f59e0b", "#ffffff"], zIndex: 99999 });
+          confetti({ particleCount: 5, angle: 60, spread: 55, origin: { x: 0, y: 0.8 }, colors, zIndex: 99999 });
+          confetti({ particleCount: 5, angle: 120, spread: 55, origin: { x: 1, y: 0.8 }, colors, zIndex: 99999 });
           if (Date.now() < animationEnd) {
             requestAnimationFrame(frame);
           }
@@ -1146,16 +1115,12 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
   };
 
   return (
-    <div className={`min-h-screen ${activeTheme.bgClasses} font-sans flex flex-col justify-between transition-all duration-700 relative`}>
+    <div className={`min-h-screen min-h-[100dvh] ${activeTheme.bgClasses} font-sans flex flex-col justify-between relative overflow-x-clip`}>
       {/* Decorative background overlays for themes */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden -z-10">
-        {(activeTheme.name.includes("Kerst") || activeTheme.name === "Winter" || activeTheme.name.includes("Christmas") || activeTheme.name === "Kerstmis Event 🎄") && (
+        {activeTheme.name === "Winter" && (
           <>
             <SnowEffect count={35} />
-            <div className="absolute top-[8%] left-[12%] text-amber-300/40 animate-pulse text-2xl">⭐</div>
-            <div className="absolute top-[25%] left-[88%] text-red-400/40 animate-bounce text-2xl">🎄</div>
-            <div className="absolute top-[75%] left-[6%] text-emerald-400/40 animate-pulse text-2xl">🎁</div>
-            <div className="absolute top-[68%] left-[80%] text-amber-200/40 animate-pulse text-2xl">⭐</div>
             <div className="absolute top-[10%] left-[15%] text-indigo-200/30 animate-bounce"><Snowflake className="w-10 h-10" /></div>
             <div className="absolute top-[35%] left-[85%] text-indigo-200/30 animate-bounce"><Snowflake className="w-8 h-8" /></div>
           </>
@@ -1226,12 +1191,24 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                 })()}
               </div>
             </div>
-            <button
-              onClick={onExit}
-              className="flex items-center gap-2 bg-slate-800 hover:bg-slate-705 text-slate-300 hover:text-white px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" /> Spel Verlaten
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="flex items-center gap-1.5 bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white px-3.5 py-2 rounded-xl text-sm font-semibold transition cursor-pointer border border-slate-700/60"
+                title={isFullscreen ? "Verlaat volledig scherm" : "Volledig scherm openen"}
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4 text-amber-400" /> : <Maximize2 className="w-4 h-4 text-indigo-400" />}
+                <span className="hidden sm:inline">{isFullscreen ? "Venster" : "Volledig scherm"}</span>
+              </button>
+
+              <button
+                onClick={onExit}
+                className="flex items-center gap-2 bg-slate-800 hover:bg-slate-705 text-slate-300 hover:text-white px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" /> Spel Verlaten
+              </button>
+            </div>
           </header>
 
           <main className="flex-1 flex flex-col justify-center max-w-7xl w-full mx-auto p-6 md:p-8 shrink-0 relative z-10">
@@ -1256,7 +1233,31 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                         <div className="text-slate-400 text-sm">
                           Voer deze 6 cijfers in op de startpagina om deze quiz te betreden.
                         </div>
-                        <div className="flex justify-center">
+
+                        {/* Direct Join Link & QR Code Actions */}
+                        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={copyJoinLink}
+                            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-700/60 text-indigo-200 text-xs font-bold transition shadow-sm cursor-pointer"
+                            title="Kopieer directe link met PIN"
+                          >
+                            {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-indigo-300" />}
+                            <span>{copiedLink ? "Gekopieerd!" : "Kopieer Deel-link"}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setShowQrModal(true)}
+                            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-amber-300 text-xs font-bold transition shadow-sm cursor-pointer"
+                            title="Toon QR-code voor smartphones"
+                          >
+                            <QrCode className="w-3.5 h-3.5 text-amber-400" />
+                            <span>Toon QR-code</span>
+                          </button>
+                        </div>
+
+                        <div className="flex justify-center pt-1">
                           <button
                             onClick={async () => {
                               if (!sessionId || !session) return;
@@ -1270,7 +1271,7 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                                 .eq("id", sessionId);
 
                               if (error) {
-                                alert("Fout bij wijzigen status: " + error.message);
+                                toast.error("Fout bij wijzigen status: " + error.message);
                               } else {
                                 setSession(prev => prev ? { ...prev, quizTitle: newTitle } : null);
                               }
@@ -1311,8 +1312,8 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                   </div>
 
                   {/* Lobby Background Music Selection Panel */}
-                  <div className="bg-slate-950/80 p-6 sm:p-8 rounded-3xl border border-slate-800/80 space-y-4 max-w-5xl mx-auto text-left relative overflow-hidden shadow-xl backdrop-blur-xs">
-                    <div className="absolute w-40 h-40 bg-indigo-500/5 rounded-full blur-3xl pointer-events-none -top-10 -left-10" />
+                  <div className="bg-slate-950/90 p-6 sm:p-8 rounded-3xl border border-slate-800/80 space-y-4 max-w-5xl mx-auto text-left relative overflow-hidden shadow-xl">
+                    <div className="hero-glow-indigo absolute w-48 h-48 rounded-full pointer-events-none -top-10 -left-10 opacity-40" />
                     <div className="relative z-10">
                       <h4 className="text-indigo-400 font-bold uppercase tracking-wider text-xs flex items-center gap-2">
                         <Music className="w-4 h-4 text-indigo-400" /> Lobby Achtergrondmuziek
@@ -1322,19 +1323,7 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 relative z-10">
-                      <button
-                        onClick={() => changeLobbyMusic("/uploads/Timeline 1.mp4")}
-                        className={`px-4 py-3 rounded-2xl border text-xs font-bold transition flex items-center justify-between cursor-pointer ${
-                          selectedLobbyMusicUrl === "/uploads/Timeline 1.mp4" || selectedLobbyMusicUrl === "/uploads/Timeline_1.mp4"
-                            ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-md"
-                            : "bg-slate-900/60 text-slate-400 border-slate-800/40 hover:border-slate-700 hover:text-slate-300"
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5"><Music className="w-3.5 h-3.5 text-emerald-400" /> Timeline 1</span>
-                        {(selectedLobbyMusicUrl === "/uploads/Timeline 1.mp4" || selectedLobbyMusicUrl === "/uploads/Timeline_1.mp4") && <span className="text-[10px] bg-emerald-500/30 text-emerald-300 px-2 py-0.5 rounded-full font-bold">Actief</span>}
-                      </button>
-
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 relative z-10">
                       <button
                         onClick={() => changeLobbyMusic("https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3")}
                         className={`px-4 py-3 rounded-2xl border text-xs font-bold transition flex items-center justify-between cursor-pointer ${
@@ -1371,23 +1360,13 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                         {selectedLobbyMusicUrl === "https://www.image2url.com/r2/default/audio/1781202806102-a59be124-834b-4f52-af69-f27e4cd90e3e.mp3" && <span className="text-[10px] bg-indigo-500/30 text-indigo-300 px-2 py-0.5 rounded-full font-bold">Actief</span>}
                       </button>
 
-                      <button
-                        onClick={() => {
-                          sfx.playJingleBells();
-                        }}
-                        className="px-4 py-3 rounded-2xl border text-xs font-bold transition flex items-center justify-between cursor-pointer bg-red-950/60 hover:bg-red-900/70 text-amber-300 border-red-800/60 shadow-sm"
-                        title="Speel vrolijke Jingle Bells melodie voor de groep"
-                      >
-                        <span className="flex items-center gap-1.5"><Bell className="w-3.5 h-3.5 text-amber-400 animate-bounce" /> Jingle Bells 🔔</span>
-                        <span className="text-[10px] bg-red-900/70 text-amber-200 px-2 py-0.5 rounded-full font-bold">Kerst 🎄</span>
-                      </button>
                     </div>
                   </div>
 
                   {/* Joined Player Centered Flow */}
-                  <div className="bg-slate-950/60 border border-red-900/40 rounded-3xl p-6 md:p-8 min-h-[250px] shadow-xl">
-                    <h3 className="text-amber-300 text-sm font-semibold mb-6 flex items-center gap-2 justify-center tracking-wide">
-                      <Users className="w-4 h-4 text-emerald-400" /> 🎄 KERSTMIS DEELNEMERS ({players.length}) 🎅
+                  <div className="bg-slate-950/60 border border-slate-800 rounded-3xl p-6 md:p-8 min-h-[250px] shadow-xl">
+                    <h3 className="text-slate-300 text-sm font-semibold mb-6 flex items-center gap-2 justify-center tracking-wide">
+                      <Users className="w-4 h-4 text-indigo-400" /> DEELNEMERS ({players.length})
                     </h3>
                     {players.length === 0 ? (
                       <div className="text-slate-500 italic py-12">Wacht op spelers...</div>
@@ -1401,7 +1380,7 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                             initial={{ scale: 0.8, opacity: 0 }}
                             animate={{ scale: 1, opacity: 1 }}
                             transition={{ delay: idx * 0.04 }}
-                            className="group bg-slate-900/90 border border-slate-700/60 hover:border-purple-500/50 px-3.5 py-2 rounded-2xl text-white font-bold font-display flex items-center gap-3 shadow-lg hover:shadow-purple-500/10 transition-all duration-200 min-w-[190px] max-w-[260px] relative overflow-hidden backdrop-blur-xs"
+                            className="group bg-slate-900/95 border border-slate-700/60 hover:border-purple-500/50 px-3.5 py-2 rounded-2xl text-white font-bold font-display flex items-center gap-3 shadow-lg hover:shadow-purple-500/10 transition-colors duration-200 min-w-[190px] max-w-[260px] relative overflow-hidden"
                           >
                             <img src={avatarUrl} alt="avatar" className="w-10 h-10 rounded-full border-2 border-slate-600/80 bg-slate-800 shrink-0 shadow-sm object-cover" />
                             <div className="flex items-center gap-1.5 min-w-0 flex-1 z-10">
@@ -1415,17 +1394,26 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                             
                             {/* Hover Kick Action Button */}
                             <button
-                              onClick={async (e) => {
+                              onClick={(e) => {
                                 e.stopPropagation();
-                                if (confirm(`Weet je zeker dat je ${displayName} wilt verwijderen (kicken)?`)) {
-                                  try {
-                                    await supabase.from("players").delete().eq("id", p.id);
-                                    // Instantly update local list
-                                    setPlayers(prev => prev.filter(item => item.id !== p.id));
-                                  } catch (err) {
-                                    console.error("Fout bij kicken speler:", err);
+                                toast.confirm({
+                                  title: "Speler kicken?",
+                                  message: `Weet je zeker dat je ${displayName} wilt verwijderen (kicken) uit deze lobby?`,
+                                  confirmText: "Kicken",
+                                  cancelText: "Annuleren",
+                                  isDestructive: true,
+                                  onConfirm: async () => {
+                                    try {
+                                      await supabase.from("players").delete().eq("id", p.id);
+                                      // Instantly update local list
+                                      setPlayers(prev => prev.filter(item => item.id !== p.id));
+                                      toast.info(`${displayName} is verwijderd.`);
+                                    } catch (err: any) {
+                                      console.error("Fout bij kicken speler:", err);
+                                      toast.error("Fout bij kicken: " + err.message);
+                                    }
                                   }
-                                }
+                                });
                               }}
                               className="opacity-0 group-hover:opacity-100 transition-opacity absolute right-3 bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white p-1.5 rounded-lg border border-red-500/20 shadow-sm z-20 cursor-pointer flex items-center justify-center"
                               title="Kick speler"
@@ -1533,9 +1521,13 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                       </div>
                     </div>
                   ) : (
-                    <div className="relative flex items-center justify-center">
-                      <div className="absolute w-40 h-40 rounded-full bg-indigo-500/10 animate-ping" />
+                    <div className="relative flex flex-col items-center justify-center">
+                      <div className="absolute w-44 h-44 rounded-full bg-indigo-500/15 animate-ping" />
                       
+                      <span className="text-xs font-black tracking-widest text-indigo-300 uppercase flex items-center justify-center gap-1.5 mb-4 drop-shadow-md">
+                        VRAAG BEGINT
+                      </span>
+
                       <AnimatePresence mode="popLayout">
                         <motion.div
                           key={countdownVal}
@@ -1545,8 +1537,8 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                           transition={{ type: "spring", stiffness: 400, damping: 25 }}
                           className={`inline-flex items-center justify-center w-36 h-36 rounded-full border-4 ${
                             countdownVal === "GO!" 
-                              ? "border-emerald-500 bg-emerald-950/65 text-emerald-300" 
-                              : "border-indigo-500 bg-indigo-950/65 text-indigo-300"
+                              ? "border-emerald-500 bg-emerald-950/80 text-emerald-300 shadow-[0_0_35px_rgba(16,185,129,0.5)]" 
+                              : "border-indigo-500 bg-indigo-950/85 text-indigo-200 shadow-[0_0_35px_rgba(99,102,241,0.5)]"
                           } text-6xl font-black font-display`}
                         >
                           {countdownVal}
@@ -1568,28 +1560,27 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                   {/* Top Stats of question */}
                   <div className="flex justify-between items-center gap-4">
                     <div className="flex items-center gap-3">
-                      <div className={`${activeTheme.name.includes("Kerst") ? "bg-red-950/80 border-red-500/50" : "bg-indigo-950 border-indigo-900"} px-4 py-2.5 rounded-xl border flex items-center gap-2`}>
-                        <Clock className={`w-5 h-5 ${activeTheme.name.includes("Kerst") ? "text-amber-400" : "text-indigo-400"}`} />
-                        <span className={`font-mono font-bold text-2xl ${activeTheme.name.includes("Kerst") ? "text-amber-300" : "text-indigo-200"}`}>{timeLeft}s</span>
+                      <div className="bg-indigo-950 border-indigo-900 px-4 py-2.5 rounded-xl border flex items-center gap-2">
+                        <Clock className="w-5 h-5 text-indigo-400" />
+                        <span className="font-mono font-bold text-2xl text-indigo-200">{timeLeft}s</span>
                       </div>
                       <span className="text-slate-300 font-medium flex items-center gap-1.5">
-                        {activeTheme.name.includes("Kerst") && <span>🎄</span>}
                         <span>Vraag {session.currentQuestionIndex + 1} / {session.totalQuestions}</span>
                       </span>
                     </div>
 
                     <div className="bg-slate-950 px-4 py-2 rounded-xl text-slate-400 text-sm font-semibold border border-slate-800">
-                      Antwoorden: <span className={`${activeTheme.name.includes("Kerst") ? "text-amber-300" : "text-indigo-400"} font-bold text-lg`}>{answeredCount}</span> / {totalActives}
+                      Antwoorden: <span className="text-indigo-400 font-bold text-lg">{answeredCount}</span> / {totalActives}
                     </div>
                   </div>
 
                   {/* Question Prompt */}
-                  <div className={`${activeTheme.cardBg} rounded-3xl px-8 py-10 text-center space-y-4 shadow-xl relative z-10`}>
-                    <p className={`text-xs ${activeTheme.name.includes("Kerst") ? "text-amber-300" : "text-indigo-400"} tracking-widest font-bold uppercase flex items-center justify-center gap-1.5`}>
-                      {activeTheme.name.includes("Kerst") && <span>❄️</span>}
-                      <Sparkles className="w-3.5 h-3.5 text-amber-400 inline" />
-                      {currentQuestion.questionType === "wheel_spin" ? "KANS-GOKRONDE" : "MEERKEUZEVRAAG"}
-                      {activeTheme.name.includes("Kerst") && <span>🎄</span>}
+                  <div className={`${activeTheme.cardBg} rounded-3xl px-8 py-10 text-center space-y-4 shadow-2xl relative z-10 border border-white/10 overflow-hidden`}>
+                    <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-indigo-500 via-purple-500 to-sky-500" />
+                    
+                    <p className="text-xs text-indigo-300 tracking-widest font-black uppercase flex items-center justify-center gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-400 inline" />
+                      {currentQuestion.questionType === "wheel_spin" ? "GOKRONDE" : "MEERKEUZEVRAAG"}
                     </p>
                     <h1 className="text-3xl md:text-4xl font-extrabold text-white font-display leading-snug">
                       {currentQuestion.questionText}
@@ -1610,7 +1601,7 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                   {currentQuestion.questionType === "wheel_spin" ? (
                     <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center flex flex-col justify-center items-center gap-6 min-h-[300px] relative overflow-hidden">
                       {/* Ambient background glow */}
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 h-72 rounded-full bg-indigo-500/15 blur-3xl" />
+                      <div className="hero-glow-indigo absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 h-80 rounded-full pointer-events-none" />
                       
                       {/* Spinning wheel icon animation */}
                       <motion.div
@@ -1657,7 +1648,10 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
 
                       return (
                         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center flex flex-col justify-center items-center gap-6 min-h-[220px] relative overflow-hidden w-full max-w-2xl mx-auto shadow-md">
-                          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 rounded-full bg-teal-500/10 blur-3xl text-teal-500 animate-pulse" />
+                          <div
+                            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 h-72 rounded-full pointer-events-none"
+                            style={{ background: "radial-gradient(circle, rgba(20, 184, 166, 0.16) 0%, transparent 70%)" }}
+                          />
                           
                           <div className="w-16 h-16 rounded-2xl bg-teal-500/10 text-teal-400 flex items-center justify-center border border-teal-500/25 shadow-inner">
                             <Sliders className="w-8 h-8 animate-pulse text-teal-400 animate-bounce" />
@@ -1732,19 +1726,19 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                       {currentQuestion.options.map((option, idx) => (
                         <div
                           key={idx}
-                          className={`flex items-center gap-4 px-6 py-5 rounded-2xl border text-xl font-bold ${optionColors[idx % optionColors.length]} font-display`}
+                          className={`flex items-center gap-4 px-6 py-5 rounded-2xl border-2 border-white/20 text-xl font-bold ${optionColors[idx % optionColors.length]} font-display shadow-lg relative overflow-hidden`}
                         >
-                          <ShapeIcon idx={idx} className="w-8 h-8 shrink-0 fill-white" />
-                          <span>{option}</span>
+                          <ShapeIcon idx={idx} className="w-8 h-8 shrink-0 fill-white drop-shadow-sm" />
+                          <span className="truncate">{option}</span>
                         </div>
                       ))}
                     </div>
                   )}
 
                   {/* Answer Progress bar */}
-                  <div className="w-full bg-slate-950 rounded-full h-3 overflow-hidden border border-slate-800">
+                  <div className="w-full bg-slate-950 rounded-full h-3.5 overflow-hidden border border-slate-800 p-0.5 shadow-inner">
                     <div
-                      className="bg-indigo-500 h-full transition-all duration-300"
+                      className="bg-gradient-to-r from-indigo-500 to-purple-500 h-full rounded-full transition-all duration-300"
                       style={{ width: `${(answeredCount / Math.max(1, totalActives)) * 100}%` }}
                     />
                   </div>
@@ -1760,17 +1754,17 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                   className="space-y-6"
                 >
                   <div className="text-center space-y-1">
-                    <span className="text-xs text-emerald-400 font-bold uppercase tracking-widest flex items-center justify-center gap-1.5">
+                    <span className="text-xs text-indigo-300 font-black uppercase tracking-widest flex items-center justify-center gap-2">
                       {currentQuestion.questionType === "wheel_spin" ? (
                         <>
-                          <Dices className="w-4 h-4 text-amber-400 inline" /> Gokresultaten
+                          <Dices className="w-4 h-4 text-amber-400 inline" /> GOKRESULTATEN
                         </>
                       ) : (
-                        "Resultaat"
+                        "UITSLAG"
                       )}
                     </span>
                     <h1 className="text-3xl font-black font-display text-white">
-                      {currentQuestion.questionType === "wheel_spin" ? "De geraspte uitkomsten van het gokrad!" : "Correcte antwoord is onthuld!"}
+                      {currentQuestion.questionType === "wheel_spin" ? "De uitkomsten van het geluksrad!" : "Het juiste antwoord is onthuld!"}
                     </h1>
                   </div>
 
@@ -1992,8 +1986,8 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                                     <span>{currentQuestion.options[idx]}</span>
                                   </span>
                                   {isCorrectOption && (
-                                    <span className="bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded text-[10px] font-black uppercase flex items-center gap-0.5">
-                                      <Check className="w-3 h-3" /> Correct
+                                    <span className="bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 px-2.5 py-0.5 rounded text-[10px] font-black uppercase flex items-center gap-1 shadow-sm">
+                                      <Check className="w-3 h-3 text-emerald-300" /> Correct Antwoord
                                     </span>
                                   )}
                                 </span>
@@ -2057,10 +2051,12 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                   className="space-y-6"
                 >
                   <div className="text-center">
-                    <span className="inline-block px-3 py-1 bg-indigo-950/75 border border-indigo-800 text-indigo-300 text-sm font-bold rounded-full mb-3 uppercase">
+                    <span className="inline-block px-3 py-1 bg-indigo-950/75 border-indigo-800 text-indigo-300 border text-sm font-bold rounded-full mb-3 uppercase">
                       Tussenstand
                     </span>
-                    <h1 className="text-4xl font-extrabold font-display text-white">Leaderboard</h1>
+                    <h1 className="text-4xl font-extrabold font-display text-white">
+                      Leaderboard
+                    </h1>
                     <p className="text-slate-400">Score na vraag {session.currentQuestionIndex + 1} / {session.totalQuestions}</p>
                   </div>
 
@@ -2144,19 +2140,15 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                           <Award className="w-12 h-12" />
                         </div>
                         <h1 className="text-4xl md:text-5xl font-extrabold font-display text-white">
-                          {activeTheme.name.includes("Kerst") ? "🎄 Kerstmis Spel Afgelopen! 🎅" : "Spel Afgelopen!"}
+                          Spel Afgelopen!
                         </h1>
                         <p className="text-slate-400 max-w-md mx-auto text-sm">
-                          {activeTheme.name.includes("Kerst") ? "Bekijk hieronder de feestelijke winnaars van de kerstquiz!" : "Bekijk hieronder de eindwinnaars of open het gedetailleerd overzicht."}
+                          Bekijk hieronder de eindwinnaars of open het gedetailleerd overzicht.
                         </p>
                       </>
                     ) : (
                       <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold font-display text-white flex items-center justify-center gap-2">
-                        {activeTheme.name.includes("Kerst") ? (
-                          <>🎄 KERSTMIS EINDSTAND PODIUM 🎅</>
-                        ) : (
-                          <><Trophy className="w-7 h-7 text-amber-400 inline" /> EINDSTAND PODIUM <Trophy className="w-7 h-7 text-amber-400 inline" /></>
-                        )}
+                        <Trophy className="w-7 h-7 text-amber-400 inline" /> EINDSTAND PODIUM <Trophy className="w-7 h-7 text-amber-400 inline" />
                       </h1>
                     )}
                   </div>
@@ -2197,8 +2189,9 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
 
                   {activeEndTab === "podium" && (
                     <div className="animate-fade-in relative px-4 max-w-4xl mx-auto">
+
                       {/* Ambient Glowing Background Halos under columns */}
-                      <div className="absolute inset-0 pointer-events-none flex justify-center items-end gap-12 md:gap-24 opacity-30 blur-3xl overflow-hidden -z-10">
+                      <div className="hero-glow-indigo absolute inset-0 pointer-events-none opacity-25 overflow-hidden -z-10">
                         <div className="w-48 h-48 rounded-full bg-slate-500/30" />
                         <div className="w-64 h-64 rounded-full bg-amber-500/40 animate-pulse" />
                         <div className="w-48 h-48 rounded-full bg-amber-800/30" />
@@ -2218,7 +2211,7 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                                 className="flex flex-col items-center w-20 sm:w-32 md:w-40 z-10 group"
                               >
                                 <div className="relative mb-1.5">
-                                  <div className="absolute inset-0 bg-slate-300/20 rounded-full blur-md group-hover:blur-lg transition-all scale-110" />
+                                  <div className="absolute inset-0 bg-slate-300/15 rounded-full ring-2 ring-slate-300/35 scale-110" />
                                   <img src={a1} alt="avatar" className="w-12 h-12 sm:w-16 sm:h-16 md:w-20 md:h-20 bg-slate-950 border-2 sm:border-4 border-slate-300 rounded-full shadow-xl relative z-10 object-cover" />
                                   <span className="absolute -bottom-1 -right-1 bg-slate-200 text-slate-950 text-[10px] font-black w-5.5 h-5.5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center border border-slate-900 z-20 font-display font-bold">2</span>
                                 </div>
@@ -2267,13 +2260,9 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                                 className="flex flex-col items-center w-26 sm:w-38 md:w-48 z-30 group"
                               >
                                 <div className="relative mb-1.5">
-                                  <div className="absolute inset-0 bg-yellow-500/30 rounded-full blur-xl animate-pulse scale-125 z-0" />
+                                  <div className="absolute inset-0 bg-yellow-400/20 rounded-full ring-2 ring-yellow-400/40 scale-110 z-0" />
                                   <div className="absolute -top-5 sm:-top-7 left-1/2 -translate-x-1/2 z-20 flex items-center justify-center">
-                                    {activeTheme.name.includes("Kerst") ? (
-                                      <span className="text-2xl sm:text-3xl animate-bounce -mb-1 select-none">🎅</span>
-                                    ) : (
-                                      <Trophy className="w-6 h-6 sm:w-8 sm:h-8 text-amber-300 animate-bounce -mb-1" />
-                                    )}
+                                    <Trophy className="w-6 h-6 sm:w-8 sm:h-8 text-amber-300 animate-bounce -mb-1" />
                                   </div>
                                   <img src={a0} alt="avatar" className="w-14 h-14 sm:w-20 sm:h-20 md:w-24 md:h-24 bg-slate-950 border-2 sm:border-4 border-amber-400 rounded-full shadow-2xl relative z-10 object-cover" />
                                   <span className="absolute -bottom-1 -right-1 bg-amber-400 text-slate-950 text-[11px] sm:text-xs font-extrabold w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center border border-slate-900 z-20 font-display animate-pulse shadow-md">1</span>
@@ -2322,7 +2311,7 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                                 className="flex flex-col items-center w-18 sm:w-28 md:w-36 group"
                               >
                                 <div className="relative mb-1.5">
-                                  <div className="absolute inset-0 bg-amber-700/20 rounded-full blur-md group-hover:blur-lg transition-all scale-110" />
+                                  <div className="absolute inset-0 bg-amber-700/15 rounded-full ring-2 ring-amber-600/35 scale-110" />
                                   <img src={a2} alt="avatar" className="w-10 h-10 sm:w-12 sm:h-12 md:w-16 md:h-16 bg-slate-950 border-2 sm:border-4 border-amber-800 rounded-full shadow-lg relative z-10 object-cover" />
                                   <span className="absolute -bottom-1 -right-1 bg-amber-700 text-white text-[8px] sm:text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center border border-slate-900 z-20 font-display font-bold">3</span>
                                 </div>
@@ -2372,9 +2361,9 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                                 transition={{ type: "spring", stiffness: 100, damping: 15 }}
                                 className="bg-slate-950/70 p-4 rounded-2xl border border-indigo-500/30 flex items-center gap-4.5 shadow-xl relative overflow-hidden group hover:border-indigo-400 transition"
                               >
-                                <div className="absolute -right-2 -bottom-2 bg-indigo-500/5 w-16 h-16 rounded-full blur-xl pointer-events-none" />
+                                <div className="absolute -right-2 -bottom-2 bg-indigo-500/10 w-16 h-16 rounded-full pointer-events-none" />
                                 <div className="relative shrink-0">
-                                  <div className="absolute inset-0 bg-indigo-400/10 rounded-full blur-xs scale-110" />
+                                  <div className="absolute inset-0 bg-indigo-400/10 rounded-full ring-1 ring-indigo-400/30 scale-110" />
                                   <img src={a3} alt="avatar" className="w-13 h-13 rounded-full border-2 border-indigo-400 bg-slate-950 shadow-md z-10 relative" />
                                   <span className="absolute -top-1 -left-1 bg-indigo-600 text-white text-[10px] font-black font-mono w-5.5 h-5.5 rounded-full flex items-center justify-center border-2 border-slate-950 z-20 shadow">4</span>
                                 </div>
@@ -2415,9 +2404,9 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                                 transition={{ type: "spring", stiffness: 100, damping: 15 }}
                                 className="bg-slate-950/70 p-4 rounded-2xl border border-indigo-500/30 flex items-center gap-4.5 shadow-xl relative overflow-hidden group hover:border-indigo-400 transition"
                               >
-                                <div className="absolute -right-2 -bottom-2 bg-indigo-500/5 w-16 h-16 rounded-full blur-xl pointer-events-none" />
+                                <div className="absolute -right-2 -bottom-2 bg-indigo-500/10 w-16 h-16 rounded-full pointer-events-none" />
                                 <div className="relative shrink-0">
-                                  <div className="absolute inset-0 bg-indigo-400/10 rounded-full blur-xs scale-110" />
+                                  <div className="absolute inset-0 bg-indigo-400/10 rounded-full ring-1 ring-indigo-400/30 scale-110" />
                                   <img src={a4} alt="avatar" className="w-13 h-13 rounded-full border-2 border-indigo-400 bg-slate-950 shadow-md z-10 relative" />
                                   <span className="absolute -top-1 -left-1 bg-indigo-600 text-white text-[10px] font-black font-mono w-5.5 h-5.5 rounded-full flex items-center justify-center border-2 border-slate-950 z-20 shadow">5</span>
                                 </div>
@@ -2451,7 +2440,7 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                       {(() => {
                         const revealStage = session?.currentQuestionIndex ?? 0;
                         return (
-                          <div className="flex flex-col sm:flex-row justify-center items-center gap-4 max-w-md mx-auto mt-8 bg-slate-950/60 p-5 rounded-3xl border border-slate-800 shadow-xl backdrop-blur-xs">
+                          <div className="flex flex-col sm:flex-row justify-center items-center gap-4 max-w-md mx-auto mt-8 bg-slate-950/90 p-5 rounded-3xl border border-slate-800 shadow-xl">
                             {revealStage < 5 ? (
                               <>
                                 <button
@@ -2826,6 +2815,58 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
           </main>
         </>
       )}
+
+      {/* QR Code Modal for Easy Mobile Joining */}
+      <AnimatePresence>
+        {showQrModal && (
+          <div className="fixed inset-0 z-[99999] bg-slate-950/90 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-slate-900 border border-slate-700 rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center space-y-4 shadow-2xl relative"
+            >
+              <button
+                onClick={() => setShowQrModal(false)}
+                className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-full bg-slate-800/80 hover:bg-slate-800 transition cursor-pointer"
+                title="Sluiten"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="space-y-1">
+                <span className="text-xs font-bold text-amber-400 uppercase tracking-widest flex items-center justify-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-400" /> Scan om mee te doen
+                </span>
+                <h3 className="text-xl font-black font-display text-white">Direct Meespelen</h3>
+                <p className="text-xs text-slate-400">Scan met je smartphone camera om direct de lobby te betreden.</p>
+              </div>
+
+              <div className="bg-white p-4 rounded-2xl shadow-xl inline-block border-4 border-slate-800">
+                <img
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(`${window.location.origin}/?pin=${code}`)}&margin=10&color=0-0-0&bgcolor=ffffff`}
+                  alt="Lobby QR Code"
+                  className="w-48 h-48 mx-auto"
+                />
+              </div>
+
+              <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-2">
+                <span className="font-mono text-base sm:text-lg font-black text-amber-300 tracking-wider">
+                  PIN: {code}
+                </span>
+                <button
+                  type="button"
+                  onClick={copyJoinLink}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedLink ? "Gekopieerd!" : "Kopieer Link"}</span>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

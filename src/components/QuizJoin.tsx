@@ -1,9 +1,8 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { supabase } from "../supabase";
-import { ArrowLeft, Loader2, Play, RefreshCw, Sparkles, Sliders, Palette, Dices, ClipboardPaste, Settings2, Shuffle, Check } from "lucide-react";
+import { ArrowLeft, Loader2, Play, RefreshCw, Sparkles, Sliders, Palette, Dices, ClipboardPaste, Settings2, Shuffle, Check, Gamepad2, Delete, X } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import confetti from "canvas-confetti";
-import SnowEffect from "./SnowEffect";
 import {
   AVATAR_BASES,
   AVATAR_HATS,
@@ -23,6 +22,9 @@ import {
 } from "../avatarUtils";
 import { translations } from "../translations";
 import { sfx } from "../soundManager";
+import ErrorScreen, { ErrorScreenVariant } from "./ErrorScreen";
+import JoinCinematic from "./JoinCinematic";
+import KahotiLogo from "./KahotiLogo";
 
 
 // Fun Dutch character personality tags to make customization incredibly delightful!
@@ -118,18 +120,39 @@ export const BASE_DESCRIPTIONS: Record<string, string> = {
 
 interface QuizJoinProps {
   lang?: "nl" | "en";
+  initialCode?: string;
   onJoined: (sessionId: string, nickname: string) => void;
   onBack: () => void;
 }
 
-export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProps) {
+export default function QuizJoin({ lang = "nl", initialCode = "", onJoined, onBack }: QuizJoinProps) {
   const t = translations[lang];
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(initialCode);
   const [nickname, setNickname] = useState("");
   const [step, setStep] = useState<"code" | "nickname">("code");
+
+
   const [error, setError] = useState("");
+  const [screenError, setScreenError] = useState<{
+    variant: ErrorScreenVariant;
+    code?: string;
+    message?: string;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [targetSessionId, setTargetSessionId] = useState("");
+  const [targetQuizTitle, setTargetQuizTitle] = useState("");
+  const [pinCinematic, setPinCinematic] = useState<{
+    pin: string;
+    quizTitle: string;
+  } | null>(null);
+  const [enterCinematic, setEnterCinematic] = useState<{
+    sessionId: string;
+    combinedNickname: string;
+    displayName: string;
+    avatarUrl: string;
+    pin: string;
+    quizTitle: string;
+  } | null>(null);
 
   // Avatar mode: "dicebear" (recommended, easy & beautiful!) or "emoji"
   const [avatarMode, setAvatarMode] = useState<"dicebear" | "emoji">("dicebear");
@@ -148,7 +171,7 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
   const [accIdx, setAccIdx] = useState(0);
   const [gradIdx, setGradIdx] = useState(8);
   const [avatarTab, setAvatarTab] = useState<"characters" | "customize">("characters");
-  const [activeCategory, setActiveCategory] = useState<"all" | "christmas" | "animals" | "scifi" | "food" | "heroes">("christmas");
+  const [activeCategory, setActiveCategory] = useState<"all" | "animals" | "scifi" | "food" | "heroes">("all");
   const [activePresetId, setActivePresetId] = useState<string | null>("king_lion");
   const [customBaseCategory, setCustomBaseCategory] = useState<"all" | "animals" | "food" | "gaming" | "magic">("all");
 
@@ -231,6 +254,9 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
       if (cleanDigits) {
         setCode(cleanDigits);
         sfx.playSelectAnswer();
+        if (cleanDigits.length === 6) {
+          validateAndProceedWithCode(cleanDigits);
+        }
       }
     } catch {
       // Ignore if clipboard access is denied
@@ -246,9 +272,7 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
       setCustomSeeds(DICEBEAR_POPULAR_SEEDS[conf.style] || []);
       setNickname(conf.suggestedName);
     } else {
-      const xmasPresets = AVATAR_PRESETS.filter(p => p.category === "christmas");
-      const pool = xmasPresets.length > 0 && Math.random() > 0.35 ? xmasPresets : AVATAR_PRESETS;
-      const randomPreset = pool[Math.floor(Math.random() * pool.length)];
+      const randomPreset = AVATAR_PRESETS[Math.floor(Math.random() * AVATAR_PRESETS.length)];
       applyPreset(randomPreset);
       setNickname(randomPreset.suggestedName + Math.floor(Math.random() * 89 + 10));
     }
@@ -256,7 +280,7 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
       particleCount: 35,
       spread: 65,
       origin: { y: 0.45 },
-      colors: ["#dc2626", "#16a34a", "#fbbf24", "#ffffff", "#38bdf8"],
+      colors: ["#6366f1", "#ec4899", "#fbbf24", "#10b981", "#38bdf8"],
       disableForReducedMotion: true,
     });
     sfx.playSelectAnswer();
@@ -299,7 +323,7 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
 
   // Synchronise player choices in real-time with the host's screen while they are designing
   React.useEffect(() => {
-    if (step !== "nickname" || !targetSessionId || !playerUid) return;
+    if (step !== "nickname" || !targetSessionId || !playerUid || pinCinematic || enterCinematic) return;
 
     const currentName = nickname.trim() || "Kiezen...";
     const nameWithTag = isMarko ? `${currentName}__verified__` : currentName;
@@ -328,11 +352,10 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
     }, 400); // 400ms debounce to prevent spamming database on rapid typing/clicking
 
     return () => clearTimeout(timer);
-  }, [step, targetSessionId, nickname, avatarMode, dbStyle, dbSeed, dbBg, baseIdx, hatIdx, accIdx, gradIdx, playerUid, isMarko]);
+  }, [step, targetSessionId, nickname, avatarMode, dbStyle, dbSeed, dbBg, baseIdx, hatIdx, accIdx, gradIdx, playerUid, isMarko, pinCinematic, enterCinematic]);
 
-  const handleValidateCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const formattedCode = code.trim().replace(/\s+/g, "");
+  async function validateAndProceedWithCode(codeToValidate: string) {
+    const formattedCode = codeToValidate.trim().replace(/\s+/g, "");
     if (formattedCode.length !== 6) {
       return setError("De code moet exact 6 cijfers zijn.");
     }
@@ -369,6 +392,8 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
       }
 
       if (!data || data.length === 0) {
+        const displayPin = `${formattedCode.slice(0, 3)} ${formattedCode.slice(3)}`;
+        setScreenError({ variant: "not_found", code: displayPin });
         setError("Lobby niet gevonden. Controleer de code en probeer het opnieuw.");
         setIsLoading(false);
         return;
@@ -376,16 +401,17 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
 
       // Found the session
       const sessionData = data[0];
+      const displayPin = `${formattedCode.slice(0, 3)} ${formattedCode.slice(3)}`;
 
       if (sessionData.status === "ended") {
-        setError("Deze quizsessie is al afgelopen.");
+        setScreenError({ variant: "ended", code: displayPin });
         setIsLoading(false);
         return;
       }
 
       const { isLocked } = parseQuizTitle(sessionData.quiz_title || "");
       if (isLocked) {
-        setError("De host heeft deze lobby gesloten/vergrendeld. Nieuwe spelers kunnen niet meer meedoen.");
+        setScreenError({ variant: "locked", code: displayPin });
         setIsLoading(false);
         return;
       }
@@ -397,12 +423,15 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
         .eq("session_id", sessionData.id);
 
       if (!countErr && currentPlayers && currentPlayers.length >= 60) {
-        setError("Deze lobby is vol! Er zijn al 60 spelers aangemeld. Om geautomatiseerde bots en databaseoverbelasting te voorkomen, is de capaciteit gelimiteerd.");
+        setScreenError({ variant: "full", code: displayPin });
         setIsLoading(false);
         return;
       }
 
+      const { cleanTitle } = parseQuizTitle(sessionData.quiz_title || "");
+      setScreenError(null);
       setTargetSessionId(sessionData.id);
+      setTargetQuizTitle(cleanTitle || "");
       if (!nickname.trim()) {
         const conf = getRandomDiceBearConfig();
         setDbStyle(conf.style);
@@ -411,14 +440,35 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
         setCustomSeeds(DICEBEAR_POPULAR_SEEDS[conf.style] || []);
         setNickname(conf.suggestedName);
       }
-      setStep("nickname");
+      sfx.playLobbyJoin();
+      setPinCinematic({ pin: displayPin, quizTitle: cleanTitle || "" });
     } catch (err: any) {
       console.error(err);
+      const displayPin = `${formattedCode.slice(0, 3)} ${formattedCode.slice(3)}`;
+      setScreenError({
+        variant: "connection",
+        code: displayPin,
+        message: err?.message || undefined,
+      });
       setError(err?.message || "Er is een fout opgetreden bij het zoeken naar de lobby.");
     } finally {
       setIsLoading(false);
     }
   };
+
+  const handleValidateCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await validateAndProceedWithCode(code);
+  };
+
+  // Auto-validate and jump to step 2 when joining with initialCode (QR code scan or direct link)
+  useEffect(() => {
+    if (initialCode && initialCode.trim().length === 6) {
+      const clean = initialCode.trim().slice(0, 6);
+      setCode(clean);
+      validateAndProceedWithCode(clean);
+    }
+  }, [initialCode]);
 
   const handleJoinLobby = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -488,8 +538,32 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
       }
 
       localStorage.setItem("last_quiz_join_time", String(Date.now()));
+      const previewAvatarUrl =
+        avatarMode === "dicebear"
+          ? getDiceBearAvatarUrl(dbStyle, dbSeed, dbBg)
+          : getAvatarUrl(
+              currentName,
+              baseIdx,
+              hatIdx,
+              accIdx,
+              gradIdx,
+              customHatX,
+              customHatY,
+              customHatSize,
+              customAccX,
+              customAccY,
+              customAccSize
+            );
+      const formattedPin = code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
       sfx.playJoinRoom();
-      onJoined(targetSessionId, combinedNickname);
+      setEnterCinematic({
+        sessionId: targetSessionId,
+        combinedNickname,
+        displayName: currentName,
+        avatarUrl: previewAvatarUrl,
+        pin: formattedPin,
+        quizTitle: targetQuizTitle,
+      });
     } catch (err: any) {
       console.error(err);
       setError(err?.message || "Er is een fout opgetreden bij het betreden van de lobby.");
@@ -498,44 +572,106 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
     }
   };
 
+  if (enterCinematic) {
+    return (
+      <JoinCinematic
+        mode="character_enter"
+        lang={lang}
+        pinCode={enterCinematic.pin}
+        quizTitle={enterCinematic.quizTitle}
+        playerName={enterCinematic.displayName}
+        playerAvatarUrl={enterCinematic.avatarUrl}
+        isVerified={isMarko}
+        onComplete={() => {
+          const payload = enterCinematic;
+          setEnterCinematic(null);
+          onJoined(payload.sessionId, payload.combinedNickname);
+        }}
+      />
+    );
+  }
+
+  if (pinCinematic) {
+    return (
+      <JoinCinematic
+        mode="pin_unlocked"
+        lang={lang}
+        pinCode={pinCinematic.pin}
+        quizTitle={pinCinematic.quizTitle}
+        onComplete={() => {
+          setPinCinematic(null);
+          setStep("nickname");
+        }}
+      />
+    );
+  }
+
+  if (screenError) {
+    return (
+      <ErrorScreen
+        variant={screenError.variant}
+        lang={lang}
+        code={screenError.code}
+        message={screenError.message}
+        onPrimary={() => {
+          setScreenError(null);
+          setError("");
+          setCode("");
+          setStep("code");
+        }}
+        onSecondary={onBack}
+      />
+    );
+  }
+
   return (
     <div className="w-full max-w-md mx-auto px-6 py-10 flex flex-col items-center justify-center min-h-[75vh] relative z-10 w-full animate-fade-in">
-      {/* Festive Falling Snow Effect */}
-      <SnowEffect count={25} />
-
-      {/* Christmas Event Pill Badge */}
-      <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-red-950/80 border border-red-800/60 text-amber-300 font-bold text-xs uppercase tracking-wider mb-4 shadow-sm backdrop-blur-md">
-        <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-pulse" /> 🎄 Kerstmis Event 2026 ❄️
-      </div>
-
-      {/* Decorative Brand with Festive Logo */}
+      {/* Brand Logo */}
       <div className="relative mb-6 flex justify-center">
-        <div className="absolute inset-0 bg-red-600/25 blur-3xl rounded-full scale-125 animate-pulse" style={{ animationDuration: '4s' }} />
-        <div className="relative w-28 h-28 bg-gradient-to-tr from-red-600 via-rose-600 to-emerald-600 rounded-[2rem] flex items-center justify-center shadow-2xl shadow-red-600/30 border-4 border-white/20 transform -rotate-3 hover:rotate-0 hover:scale-105 transition-all duration-300 text-5xl">
-          🎅
-        </div>
+        <div className="hero-glow-indigo absolute -inset-8 rounded-full pointer-events-none" />
+        <KahotiLogo size="lg" theme="auto" stacked suffix="Play" className="relative" />
       </div>
 
-      <h1 className="text-3xl md:text-4xl font-black font-display tracking-tight text-center mb-6 text-white drop-shadow-sm flex items-center justify-center gap-2">
-        Kahoti-Rep <span className="text-red-400">Kerst Play</span> 🎄
-      </h1>
+      <div className="w-full bg-white dark:bg-slate-900 rounded-[2rem] p-6 sm:p-7 shadow-xl shadow-indigo-950/10 dark:shadow-indigo-950/30 border border-slate-200 dark:border-slate-800 relative overflow-hidden">
+        {/* Top gradient indicator bar */}
+        <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-indigo-600 via-violet-500 to-sky-500" />
 
-      <div className="w-full bg-white/95 dark:bg-slate-900/90 backdrop-blur-2xl rounded-[2.5rem] p-8 shadow-2xl shadow-red-950/20 border border-red-900/30 relative overflow-hidden">
-        {/* Festive Christmas indicator bar */}
-        <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-red-600 via-amber-400 to-emerald-600" />
+        {/* Clean Step Indicator */}
+        <div className="flex items-center justify-center gap-3 text-xs font-medium mb-5 pt-1">
+          <span className={`font-semibold transition-colors ${step === "code" ? "text-indigo-600 dark:text-indigo-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+            {step === "code" ? "01." : "✓"} {lang === "nl" ? "Spelcode" : "Game PIN"}
+          </span>
+          <span className="h-px w-8 bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
+          <span className={`font-semibold transition-colors ${step === "nickname" ? "text-indigo-600 dark:text-indigo-400" : "text-slate-400 dark:text-slate-500"}`}>
+            02. {lang === "nl" ? "Karakter" : "Profile"}
+          </span>
+        </div>
 
+        <AnimatePresence mode="wait">
         {step === "code" ? (
-          /* STEP 1: ENTER CODE */
-          <form onSubmit={handleValidateCode} className="space-y-6">
-            <div className="text-center">
-              <h2 className="text-2xl font-black font-display text-slate-900 dark:text-white mb-2 tracking-tight">{t.enterCode}</h2>
+          /* STEP 1: UPGRADED PIN MENU */
+          <motion.form
+            key="step-code"
+            initial={{ opacity: 0, x: -20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -24 }}
+            transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+            onSubmit={handleValidateCode}
+            className="space-y-5"
+          >
+            <div className="text-center space-y-1">
+              <h2 className="text-2xl font-extrabold font-display text-slate-900 dark:text-white tracking-tight">
+                {t.enterCode}
+              </h2>
               <p className="text-slate-500 dark:text-slate-400 text-sm font-medium">
-                {lang === "nl" ? "Typ de 6-cijferige spelcode in om de lobby te betreden." : "Type the 6-digit game code to enter the lobby."}
+                {lang === "nl"
+                  ? "Voer de 6-cijferige spelcode in."
+                  : "Enter the 6-digit game code to join."}
               </p>
             </div>
 
-            <div className="relative py-4">
-              {/* Invisible input overlay that covers the entire visual keyboard target area */}
+            {/* Grouped 3+3 Segmented PIN Slots with keyboard overlay */}
+            <div className="relative py-1">
               <input
                 type="text"
                 pattern="[0-9]*"
@@ -544,11 +680,15 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
                 required
                 value={code}
                 onChange={(e) => {
-                  const val = e.target.value.replace(/\D/g, "");
+                  const val = e.target.value.replace(/\D/g, "").slice(0, 6);
                   if (val !== code) {
                     sfx.playSelectAnswer();
+                    setError("");
                   }
                   setCode(val);
+                  if (val.length === 6) {
+                    validateAndProceedWithCode(val);
+                  }
                 }}
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20 text-[16px]"
                 disabled={isLoading}
@@ -556,163 +696,271 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
                 aria-label={lang === "nl" ? "Voer de 6-cijferige pincode in" : "Enter 6-digit PIN"}
               />
 
-              {/* Segmented Display Cards */}
-              <div className="flex justify-between items-center gap-2 md:gap-3 relative z-10">
+              <div className="flex justify-center items-center gap-1.5 sm:gap-2 relative z-10">
                 {[0, 1, 2, 3, 4, 5].map((index) => {
                   const digit = code[index];
                   const isFilled = digit !== undefined;
                   const isActive = index === code.length && !isLoading;
-                  
+
                   return (
-                    <div
-                      key={index}
-                      className={`
-                        w-12 h-16 md:w-14 md:h-20 rounded-2xl flex flex-col items-center justify-center border-2 transition-all duration-300 relative overflow-hidden select-none
-                        ${isFilled 
-                          ? "border-purple-500 bg-purple-50/10 dark:bg-purple-950/20 text-purple-600 dark:text-purple-300 shadow-md shadow-purple-500/5 transform scale-100" 
-                          : isActive 
-                            ? "border-fuchsia-500 bg-white dark:bg-slate-900 ring-4 ring-fuchsia-500/10 dark:ring-fuchsia-500/25 scale-105 shadow-lg" 
-                            : "border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 text-slate-300 dark:text-slate-500"
-                        }
-                      `}
-                    >
-                      {/* Animated Active Blinking Cursor */}
-                      {isActive && (
-                        <div className="absolute w-0.5 h-6 bg-fuchsia-500 animate-[pulse_1s_infinite] rounded-full" />
+                    <React.Fragment key={index}>
+                      {index === 3 && (
+                        <span
+                          aria-hidden="true"
+                          className="w-2.5 h-0.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-0.5 shrink-0"
+                        />
                       )}
+                      <div
+                        className={`
+                          w-11 h-14 sm:w-12 sm:h-16 rounded-2xl flex items-center justify-center border-2 transition-colors duration-150 relative select-none
+                          ${
+                            isFilled
+                              ? "border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-200 shadow-xs"
+                              : isActive
+                              ? "border-indigo-500 bg-white dark:bg-slate-800 ring-4 ring-indigo-500/15 shadow-sm"
+                              : "border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-950/60 text-slate-300 dark:text-slate-600"
+                          }
+                        `}
+                      >
+                        {isActive && (
+                          <div className="w-0.5 h-6 bg-indigo-600 dark:bg-indigo-400 animate-pulse rounded-full" />
+                        )}
 
-                      {/* Digit display */}
-                      <span className={`text-2xl md:text-3xl font-black font-display leading-none transition-all duration-200 ${
-                        isFilled ? "opacity-100 scale-100" : "opacity-0 scale-75"
-                      }`}>
-                        {digit}
-                      </span>
-
-                      {/* Dot placeholder for empty slots */}
-                      {!isFilled && !isActive && (
-                        <div className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-700 transition-all duration-300" />
-                      )}
-
-                      {/* Subtle elegant glass glare effect inside slots */}
-                      <div className="absolute inset-0 bg-gradient-to-tr from-white/0 via-white/5 to-white/0 pointer-events-none" />
-                    </div>
+                        {isFilled ? (
+                          <span
+                            key={`${index}-${digit}`}
+                            className="animate-pin-pop text-2xl font-extrabold font-mono tabular-nums leading-none"
+                          >
+                            {digit}
+                          </span>
+                        ) : !isActive ? (
+                          <div className="w-2 h-2 rounded-full bg-slate-300 dark:bg-slate-700" />
+                        ) : null}
+                      </div>
+                    </React.Fragment>
                   );
                 })}
               </div>
+            </div>
 
-              {/* Indicator underneath and quick paste button */}
-              <div className="flex items-center justify-center gap-3 mt-3">
-                <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500/70 tracking-widest uppercase pointer-events-none">
-                  {lang === "nl" ? "Klik hierboven om te typen" : "Tap above to start typing"}
-                </span>
-                <span className="text-slate-300 dark:text-slate-700">•</span>
+            {/* Utility row: Paste & Clear */}
+            <div className="flex items-center justify-center gap-3 text-xs">
+              <button
+                type="button"
+                onClick={handlePasteCode}
+                disabled={isLoading}
+                className="font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 inline-flex items-center gap-1.5 py-1.5 px-3 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
+                title={lang === "nl" ? "Plak code van klembord" : "Paste code from clipboard"}
+              >
+                <ClipboardPaste className="w-3.5 h-3.5" />
+                <span>{t.pasteCode || (lang === "nl" ? "Plak code" : "Paste code")}</span>
+              </button>
+              {code.length > 0 && (
+                <>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.playSelectAnswer();
+                      setCode("");
+                      setError("");
+                    }}
+                    disabled={isLoading}
+                    className="font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1 py-1.5 px-3 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>{lang === "nl" ? "Wis" : "Clear"}</span>
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Interactive Tactile Numpad */}
+            <div className="grid grid-cols-3 gap-2 pt-0.5">
+              {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((num) => (
                 <button
+                  key={num}
                   type="button"
-                  onClick={handlePasteCode}
-                  className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 flex items-center gap-1 cursor-pointer transition py-0.5 px-2 rounded-md hover:bg-purple-50 dark:hover:bg-purple-950/40"
-                  title="Plak code van klembord"
+                  disabled={isLoading || code.length >= 6}
+                  onClick={() => {
+                    if (code.length >= 6 || isLoading) return;
+                    sfx.playSelectAnswer();
+                    setError("");
+                    const next = (code + num).slice(0, 6);
+                    setCode(next);
+                    if (next.length === 6) {
+                      validateAndProceedWithCode(next);
+                    }
+                  }}
+                  className="h-12 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 border border-slate-200/80 dark:border-slate-700/70 hover:border-indigo-300 dark:hover:border-indigo-600 text-slate-800 dark:text-white font-display font-bold text-lg tabular-nums transition-transform active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  <ClipboardPaste className="w-3.5 h-3.5" />
-                  <span>{t.pasteCode || "Plak code"}</span>
+                  {num}
                 </button>
-              </div>
+              ))}
+              <button
+                type="button"
+                disabled={isLoading || code.length === 0}
+                onClick={() => {
+                  sfx.playSelectAnswer();
+                  setCode("");
+                  setError("");
+                }}
+                className="h-12 rounded-xl bg-slate-100/80 dark:bg-slate-800/50 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200/80 dark:border-slate-700/70 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 font-semibold text-xs transition-transform active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+              >
+                {lang === "nl" ? "Wis" : "Clear"}
+              </button>
+              <button
+                type="button"
+                disabled={isLoading || code.length >= 6}
+                onClick={() => {
+                  if (code.length >= 6 || isLoading) return;
+                  sfx.playSelectAnswer();
+                  setError("");
+                  const next = (code + "0").slice(0, 6);
+                  setCode(next);
+                  if (next.length === 6) {
+                    validateAndProceedWithCode(next);
+                  }
+                }}
+                className="h-12 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 border border-slate-200/80 dark:border-slate-700/70 hover:border-indigo-300 dark:hover:border-indigo-600 text-slate-800 dark:text-white font-display font-bold text-lg tabular-nums transition-transform active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                0
+              </button>
+              <button
+                type="button"
+                disabled={isLoading || code.length === 0}
+                onClick={() => {
+                  sfx.playSelectAnswer();
+                  setCode((prev) => prev.slice(0, -1));
+                  setError("");
+                }}
+                aria-label={lang === "nl" ? "Verwijder laatste cijfer" : "Delete last digit"}
+                className="h-12 rounded-xl bg-slate-100/80 dark:bg-slate-800/50 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 border border-slate-200/80 dark:border-slate-700/70 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-transform active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+              >
+                <Delete className="w-5 h-5" />
+              </button>
             </div>
 
             {error && (
-              <div className="p-4 bg-red-50 dark:bg-red-950/20 hover:bg-red-100/70 border border-red-100 dark:border-red-900 text-red-700 dark:text-red-400 rounded-2xl text-center text-sm transition font-semibold">
-                ⚠️ {error}
-              </div>
+              <motion.div
+                key={error}
+                initial={{ opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: [0, -8, 8, -5, 5, 0] }}
+                transition={{ duration: 0.36 }}
+                className="p-3.5 bg-red-50 dark:bg-red-950/30 border border-red-200/80 dark:border-red-900 text-red-700 dark:text-red-400 rounded-2xl text-center text-sm font-semibold"
+              >
+                {error}
+              </motion.div>
             )}
 
-            <div className="flex gap-3 pt-2">
-              <button
+            <div className="flex gap-3 pt-1">
+              <motion.button
                 type="button"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.96 }}
                 onClick={onBack}
-                className="w-1/3 flex items-center justify-center gap-2 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-400 py-4 rounded-2xl font-bold transition cursor-pointer text-sm"
+                className="w-1/3 min-h-[48px] flex items-center justify-center gap-1.5 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 py-3.5 rounded-2xl font-bold transition-colors cursor-pointer text-sm"
               >
                 <ArrowLeft className="w-4 h-4" /> {t.back}
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 type="submit"
+                whileHover={code.length === 6 && !isLoading ? { scale: 1.02, y: -1 } : undefined}
+                whileTap={code.length === 6 && !isLoading ? { scale: 0.97 } : undefined}
                 disabled={isLoading || code.length !== 6}
-                className="w-2/3 flex items-center justify-center gap-2 bg-gradient-to-r from-red-600 via-rose-600 to-emerald-600 hover:from-red-500 hover:to-emerald-500 text-white py-4 rounded-2xl font-black shadow-lg shadow-red-600/30 hover:-translate-y-0.5 active:translate-y-0 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none uppercase tracking-widest text-xs"
+                className="btn-shimmer w-2/3 min-h-[48px] flex items-center justify-center gap-2 bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-600 hover:from-indigo-500 hover:to-violet-500 text-white py-3.5 rounded-2xl font-extrabold shadow-lg shadow-indigo-500/25 transition-shadow cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed text-sm"
               >
                 {isLoading ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
                 ) : (
-                  lang === "nl" ? "Volgende 🎄" : "Next 🎄"
+                  <>
+                    {code.length === 6 && <Check className="w-4 h-4 stroke-[3]" />}
+                    <span>{lang === "nl" ? "Volgende" : "Next"}</span>
+                  </>
                 )}
-              </button>
+              </motion.button>
             </div>
-          </form>
+          </motion.form>
         ) : (
           /* STEP 2: CHOOSE NICKNAME & AVATAR */
-          <form onSubmit={handleJoinLobby} className="space-y-4">
+          <motion.form
+            key="step-nickname"
+            initial={{ opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 24 }}
+            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            onSubmit={handleJoinLobby}
+            className="space-y-4"
+          >
             {/* Header */}
-            <div className="text-center">
-              <span className="inline-block px-3 py-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 font-mono font-bold text-xs rounded-full mb-2 uppercase tracking-widest border border-emerald-200/60 dark:border-emerald-800/60">
-                ✓ {lang === "nl" ? "🎄 Kerstlobby gevonden! 🎅" : "🎄 Christmas Lobby Found! 🎅"}
+            <div className="text-center space-y-1">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-mono font-bold text-[11px] rounded-full uppercase tracking-[0.16em] border border-emerald-200/80 dark:border-emerald-700/50">
+                <Check className="w-3 h-3 stroke-[3]" />
+                <span>{lang === "nl" ? "Lobby gevonden" : "Lobby Found"}</span>
               </span>
-              <h2 className="text-2xl font-black font-display text-slate-900 dark:text-white tracking-tight">
-                {t.chooseAvatar || "Kies je Karakter"} 🎭
+              <h2 className="text-2xl font-extrabold font-display text-slate-900 dark:text-white tracking-tight pt-1">
+                {t.chooseAvatar || "Kies je Karakter"}
               </h2>
               <p className="text-slate-500 dark:text-slate-400 text-xs font-medium">
-                {lang === "nl" ? "Kies een feestelijk kerstkarakter of stel je eigen stijl samen!" : "Pick a festive Christmas character or customize your own look!"}
+                {lang === "nl" ? "Kies een karakter of stel je eigen stijl samen." : "Pick a character or customize your own look."}
               </p>
             </div>
 
             {/* Hero Card: Avatar Spotlight & Nickname */}
-            <div className="p-4 rounded-3xl bg-linear-to-b from-purple-500/10 via-slate-50 to-white dark:from-purple-950/40 dark:via-slate-900/90 dark:to-slate-900 border-2 border-purple-200/80 dark:border-purple-900/60 shadow-sm flex flex-col gap-3 relative overflow-hidden">
+            <div className="relative overflow-hidden p-4 rounded-3xl bg-gradient-to-b from-indigo-50/70 via-white to-white dark:from-indigo-950/45 dark:via-slate-900 dark:to-slate-900 border border-indigo-200/70 dark:border-indigo-500/25 shadow-sm flex flex-col gap-3.5">
+              <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-400" />
               
               {/* Avatar Preview & Surprise Me button */}
-              <div className="flex items-center gap-3 w-full">
+              <div className="flex items-center gap-3.5 w-full pt-0.5">
                 <motion.div
                   key={reactKey}
                   animate={{
-                    scale: [1, 1.15, 0.95, 1],
-                    rotate: [0, -4, 4, 0],
+                    scale: [1, 1.12, 0.96, 1],
+                    rotate: [0, -3, 3, 0],
                   }}
-                  transition={{ duration: 0.35, ease: "easeOut" }}
+                  transition={{ duration: 0.32, ease: "easeOut" }}
                   className="relative cursor-pointer group shrink-0"
                   onClick={randomizeAvatar}
                   title={lang === "nl" ? "Klik voor een verrassing!" : "Click for surprise!"}
                 >
-                  <img
-                    src={
-                      avatarMode === "dicebear"
-                        ? getDiceBearAvatarUrl(dbStyle, dbSeed, dbBg)
-                        : getAvatarUrl(nickname, baseIdx, hatIdx, accIdx, gradIdx, customHatX, customHatY, customHatSize, customAccX, customAccY, customAccSize)
-                    }
-                    alt="Avatar"
-                    className="w-20 h-20 sm:w-22 sm:h-22 rounded-full border-4 border-white dark:border-slate-800 shadow-xl bg-slate-900 transition-transform duration-200 group-hover:scale-105 object-cover"
-                  />
-                  <div className="absolute -bottom-1 -right-1 p-1 bg-purple-600 text-white rounded-full shadow-md border-2 border-white dark:border-slate-900">
-                    <Sparkles className="w-3.5 h-3.5" />
+                  <div className="p-1 rounded-full bg-gradient-to-tr from-indigo-500 via-violet-400 to-sky-400 shadow-lg shadow-indigo-500/20">
+                    <img
+                      src={
+                        avatarMode === "dicebear"
+                          ? getDiceBearAvatarUrl(dbStyle, dbSeed, dbBg)
+                          : getAvatarUrl(nickname, baseIdx, hatIdx, accIdx, gradIdx, customHatX, customHatY, customHatSize, customAccX, customAccY, customAccSize)
+                      }
+                      alt="Avatar"
+                      className="w-18 h-18 sm:w-20 sm:h-20 rounded-full border-2 border-white dark:border-slate-900 bg-slate-900 transition-transform duration-200 group-hover:scale-105 object-cover"
+                    />
+                  </div>
+                  <div className="absolute -bottom-0.5 -right-0.5 p-1.5 bg-indigo-600 text-white rounded-full shadow-md border-2 border-white dark:border-slate-900">
+                    <Sparkles className="w-3 h-3" />
                   </div>
                 </motion.div>
 
                 {/* Quick Surprise CTA & Fun Tagline */}
-                <div className="flex flex-col items-start gap-1.5 flex-1 min-w-0">
+                <div className="flex flex-col items-start gap-2 flex-1 min-w-0">
                   <button
                     type="button"
                     onClick={randomizeAvatar}
-                    className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-black rounded-xl shadow-md shadow-purple-600/20 active:scale-95 transition cursor-pointer"
+                    className="w-full flex items-center justify-center gap-2 py-2.5 px-3 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-extrabold rounded-xl shadow-md shadow-indigo-600/20 active:scale-[0.97] transition-transform cursor-pointer"
                   >
                     <Dices className="w-4 h-4" />
-                    <span>{t.surpriseMe || "Verras Me! 🎲"}</span>
+                    <span>{t.surpriseMe || "Verras Me!"}</span>
                   </button>
 
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium line-clamp-2 italic leading-tight select-none">
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium line-clamp-2 leading-snug select-none">
                     {avatarMode === "dicebear"
-                      ? `${DICEBEAR_STYLES.find((s) => s.id === dbStyle)?.emoji || "✨"} ${DICEBEAR_STYLES.find((s) => s.id === dbStyle)?.name || "Karakter"}: ${DICEBEAR_STYLES.find((s) => s.id === dbStyle)?.description || "Klaar voor de overwinning!"}`
+                      ? `${DICEBEAR_STYLES.find((s) => s.id === dbStyle)?.emoji || "✨"} ${DICEBEAR_STYLES.find((s) => s.id === dbStyle)?.name || "Karakter"} · ${DICEBEAR_STYLES.find((s) => s.id === dbStyle)?.description || "Klaar voor de overwinning!"}`
                       : (BASE_DESCRIPTIONS[AVATAR_BASES[baseIdx]?.id] || "Klaar voor de overwinning!")}
                   </p>
                 </div>
               </div>
 
               {/* Nickname Input & Name Randomizer */}
-              <div className="w-full space-y-1 pt-1 border-t border-slate-200/70 dark:border-slate-800">
-                <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 block px-0.5">
+              <div className="w-full space-y-1.5 pt-2.5 border-t border-slate-200/80 dark:border-white/10">
+                <label className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400 block px-0.5">
                   {t.nickname || "Je Spelersnaam"}
                 </label>
                 <div className="flex gap-2">
@@ -723,13 +971,13 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
                     value={nickname}
                     onChange={(e) => setNickname(e.target.value.replace(/[:|~]/g, ""))}
                     placeholder={lang === "nl" ? "Bijv. KaasKoning" : "e.g. QuizKing"}
-                    className="w-full text-base font-bold px-3 py-2 border-2 border-slate-200 dark:border-slate-800 rounded-xl focus:border-purple-500 dark:focus:border-purple-500 outline-none transition bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                    className="w-full text-sm sm:text-base font-bold px-3.5 py-2.5 border border-slate-200 dark:border-slate-700/80 rounded-xl focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 outline-none transition-colors bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-white"
                     disabled={isLoading}
                   />
                   <button
                     type="button"
                     onClick={handleRandomNickname}
-                    className="px-3 py-2 rounded-xl bg-purple-100 hover:bg-purple-200 dark:bg-purple-950 dark:hover:bg-purple-900 text-purple-700 dark:text-purple-300 font-bold text-xs flex items-center gap-1 transition cursor-pointer shrink-0 border border-purple-200 dark:border-purple-800"
+                    className="px-3.5 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center gap-1.5 transition-colors active:scale-[0.97] cursor-pointer shrink-0 border border-indigo-200/80 dark:border-indigo-700/50"
                     title={lang === "nl" ? "Genereer een leuke naam" : "Generate fun name"}
                   >
                     <Shuffle className="w-3.5 h-3.5" />
@@ -740,28 +988,28 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
             </div>
 
             {/* 2 Clean Main Tabs: DiceBear Karakters vs Eigen Stijl */}
-            <div className="flex rounded-2xl bg-slate-100 dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-800">
+            <div className="flex rounded-2xl bg-slate-100 dark:bg-slate-900/90 p-1 border border-slate-200/80 dark:border-white/10 gap-1">
               <button
                 type="button"
                 onClick={() => { setAvatarMode("dicebear"); sfx.playSelectAnswer(); triggerReaction(); }}
-                className={`flex-1 py-2 text-xs font-black rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer relative ${
+                className={`flex-1 py-2.5 text-xs font-extrabold rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer relative ${
                   avatarMode === "dicebear"
-                    ? "bg-white dark:bg-slate-800 text-purple-600 dark:text-purple-400 shadow-sm"
+                    ? "bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 shadow-sm border border-slate-200/70 dark:border-white/10"
                     : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                 }`}
               >
                 <span>🐻</span>
-                <span>{t.tabDiceBear || "DiceBear Karakters"}</span>
-                <span className="text-[9px] bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 font-bold px-1.5 py-0.5 rounded-full">
-                  Populair ✨
+                <span>{t.tabDiceBear || "Karakters"}</span>
+                <span className="text-[9px] bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-bold px-1.5 py-0.5 rounded-full">
+                  Top
                 </span>
               </button>
               <button
                 type="button"
                 onClick={() => { setAvatarMode("emoji"); sfx.playSelectAnswer(); triggerReaction(); }}
-                className={`flex-1 py-2 text-xs font-black rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`flex-1 py-2.5 text-xs font-extrabold rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
                   avatarMode === "emoji"
-                    ? "bg-white dark:bg-slate-800 text-purple-600 dark:text-purple-400 shadow-sm"
+                    ? "bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 shadow-sm border border-slate-200/70 dark:border-white/10"
                     : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                 }`}
               >
@@ -961,7 +1209,6 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
                 {/* Category Filter Pills */}
                 <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
                   {[
-                    { id: "christmas", label: "Kerstmis 🎄" },
                     { id: "all", label: t.catAll || "Alles" },
                     { id: "animals", label: t.catAnimals || "Dieren 🐾" },
                     { id: "scifi", label: t.catSciFi || "Sci-Fi 🚀" },
@@ -974,7 +1221,7 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
                       onClick={() => { setActiveCategory(cat.id as any); sfx.playSelectAnswer(); }}
                       className={`px-3 py-1 rounded-full text-xs font-bold shrink-0 transition cursor-pointer ${
                         activeCategory === cat.id
-                          ? "bg-red-600 text-white shadow-xs"
+                          ? "bg-indigo-600 text-white shadow-xs"
                           : "bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800"
                       }`}
                     >
@@ -1210,37 +1457,46 @@ export default function QuizJoin({ lang = "nl", onJoined, onBack }: QuizJoinProp
             )}
 
             {error && (
-              <div className="p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-400 rounded-2xl text-center text-xs font-semibold">
+              <motion.div
+                key={error}
+                initial={{ opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: [0, -8, 8, -5, 5, 0] }}
+                transition={{ duration: 0.36 }}
+                className="p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-400 rounded-2xl text-center text-xs font-semibold"
+              >
                 ⚠️ {error}
-              </div>
+              </motion.div>
             )}
 
             {/* Actions */}
             <div className="flex gap-3 pt-2">
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.97 }}
                 onClick={() => setStep("code")}
-                className="w-1/3 flex items-center justify-center border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 py-3.5 rounded-2xl font-bold transition cursor-pointer uppercase tracking-wider text-xs"
+                className="w-1/3 min-h-[48px] flex items-center justify-center border border-slate-200 dark:border-slate-700/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 py-3.5 rounded-2xl font-bold transition-colors cursor-pointer uppercase tracking-wider text-xs"
                 disabled={isLoading}
               >
                 {t.back}
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 type="submit"
+                whileTap={!isLoading && nickname.trim() ? { scale: 0.97 } : undefined}
                 disabled={isLoading || !nickname.trim()}
-                className="w-2/3 flex items-center justify-center gap-2 bg-gradient-to-r from-red-600 via-rose-600 to-emerald-600 hover:from-red-500 hover:to-emerald-500 text-white py-3.5 rounded-2xl font-black shadow-lg shadow-red-600/30 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer disabled:opacity-40 disabled:hover:translate-y-0 disabled:shadow-none uppercase tracking-widest text-xs border border-red-400/40"
+                className="btn-shimmer w-2/3 min-h-[48px] flex items-center justify-center gap-2 bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-600 hover:from-indigo-500 hover:to-violet-500 text-white py-3.5 rounded-2xl font-extrabold shadow-lg shadow-indigo-600/25 transition-colors cursor-pointer disabled:opacity-40 disabled:shadow-none uppercase tracking-wider text-xs border border-indigo-400/30"
               >
                 {isLoading ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
                 ) : (
                   <>
-                    <Play className="w-4 h-4 fill-current text-amber-300" /> {lang === "nl" ? "🎄 Spel Binnengaan 🎅" : "🎄 Enter Christmas Game 🎅"}
+                    <Play className="w-4 h-4 fill-current text-white" /> {lang === "nl" ? "Spel Binnengaan" : "Enter Game"}
                   </>
                 )}
-              </button>
+              </motion.button>
             </div>
-          </form>
+          </motion.form>
         )}
+        </AnimatePresence>
       </div>
     </div>
   );

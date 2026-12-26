@@ -160,19 +160,22 @@ async function startServer() {
     }
   });
 
+  const DEFAULT_LOBBY_MUSIC = "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3";
+
   app.get("/api/session-music/:sessionId", (req, res) => {
     const { sessionId } = req.params;
-    const musicUrl = sessionMusicStore[sessionId] || "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3";
+    const stored = sessionMusicStore[sessionId];
+    const musicUrl = (!stored || stored.includes("Timeline")) ? DEFAULT_LOBBY_MUSIC : stored;
     res.json({ musicUrl });
   });
 
   app.post("/api/session-music/:sessionId", (req, res) => {
     const { sessionId } = req.params;
     const { musicUrl } = req.body;
-    if (musicUrl) {
+    if (musicUrl && !String(musicUrl).includes("Timeline")) {
       sessionMusicStore[sessionId] = musicUrl;
     }
-    res.json({ success: true, musicUrl: sessionMusicStore[sessionId] || "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3" });
+    res.json({ success: true, musicUrl: sessionMusicStore[sessionId] || DEFAULT_LOBBY_MUSIC });
   });
 
   // Clean log file on boot

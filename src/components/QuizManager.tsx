@@ -50,12 +50,15 @@ import {
   ThumbsUp,
   ThumbsDown,
   Lightbulb,
+  Download,
+  Upload,
+  FileUp,
 } from "lucide-react";
 import { translations } from "../translations";
 import { ImageUploader } from "./ImageUploader";
-import SnowEffect from "./SnowEffect";
 import confetti from "canvas-confetti";
 import { sfx } from "../soundManager";
+import { toast } from "./Toast";
 
 interface QuizManagerProps {
   lang?: "nl" | "en";
@@ -64,7 +67,6 @@ interface QuizManagerProps {
 }
 
 const THEME_OPTIONS = [
-  { id: "christmas", label: "Kerstmis Event 🎄", icon: Snowflake, desc: "Sfeervol kerstrood, dennegroen & sneeuwval" },
   { id: "default", label: "Standaard Donker", icon: Moon, desc: "Klassiek donkerblauw" },
   { id: "summer", label: "Zomer Strand", icon: Sun, desc: "Zonnige zand & zee sfeer" },
   { id: "winter", label: "Winter Frost", icon: Snowflake, desc: "Frisse sneeuw & ijskristallen" },
@@ -91,44 +93,44 @@ const MUSIC_OPTIONS = [
   },
 ];
 
-export const CHRISTMAS_SAMPLE_QUIZ: Quiz = {
-  id: "christmas_special_2026",
-  title: "🎄 De Grote Kerstmis & Eindejaars Quiz 2026 🎅",
-  description: "Feestelijke vragen over kersttradities, kerstmuziek, films en winterse gezelligheid voor jong en oud!",
+export const SAMPLE_QUIZ: Quiz = {
+  id: "general_trivia_2026",
+  title: "De Grote Algemene Kennis Quiz",
+  description: "Afwisselende vragen over wetenschap, cultuur, geografie en algemene kennis voor jong en oud!",
   imageUrl: "",
   creatorId: "system",
-  createdAt: "2026-12-25T00:00:00.000Z",
-  theme: "christmas",
-  lobbyTheme: "christmas",
-  lobbyMusicUrl: "https://www.image2url.com/r2/default/audio/1781202806102-a59be124-834b-4f52-af69-f27e4cd90e3e.mp3",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  theme: "default",
+  lobbyTheme: "default",
+  lobbyMusicUrl: "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3",
   questions: [
     {
-      id: "q_xmas_1",
-      questionText: "Wat laten kinderen traditiegetrouw achter voor de Kerstman op kerstavond?",
+      id: "q_sample_1",
+      questionText: "Welke planeet staat het dichtst bij de zon?",
       imageUrl: "",
       timeLimit: 20,
       points: 1000,
-      options: ["Koekjes en melk 🥛🍪", "Kaas en worst 🧀", "Warme erwtensoep 🥣", "Glühwein en olijven 🍷"],
+      options: ["Mercurius", "Venus", "Mars", "Aarde"],
       correctOptionIndex: 0,
       correctOptionIndices: [0],
       questionType: "multiple_choice",
-      theme: "christmas",
+      theme: "default",
     },
     {
-      id: "q_xmas_2",
-      questionText: "Hoe heet het rendier van de Kerstman met de beroemde felrode neus?",
+      id: "q_sample_2",
+      questionText: "Wat is het grootste zoogdier ter wereld?",
       imageUrl: "",
       timeLimit: 20,
       points: 1000,
-      options: ["Rudolf (Rudolph) 🦌", "Dasher", "Prancer", "Comet"],
+      options: ["Blauwe vinvis", "Afrikaanse olifant", "Orka", "Giraffe"],
       correctOptionIndex: 0,
       correctOptionIndices: [0],
       questionType: "multiple_choice",
-      theme: "christmas",
+      theme: "default",
     },
     {
-      id: "q_xmas_3",
-      questionText: "Waar of niet waar: Het bekende kerstliedje 'Jingle Bells' werd oorspronkelijk gecomponeerd voor Thanksgiving!",
+      id: "q_sample_3",
+      questionText: "Waar of niet waar: De Eiffeltoren kan in de zomer tot wel 15 centimeter hoger zijn door warmte-uitzetting.",
       imageUrl: "",
       timeLimit: 15,
       points: 1000,
@@ -136,43 +138,43 @@ export const CHRISTMAS_SAMPLE_QUIZ: Quiz = {
       correctOptionIndex: 0,
       correctOptionIndices: [0],
       questionType: "true_false",
-      theme: "christmas",
+      theme: "default",
     },
     {
-      id: "q_xmas_4",
-      questionText: "In welke iconische kerstfilm wordt de jonge Kevin McCallister per ongeluk alleen thuis achtergelaten?",
+      id: "q_sample_4",
+      questionText: "Welk land heeft de meeste officiële tijdzones (inclusief overzeese gebieden)?",
       imageUrl: "",
       timeLimit: 20,
       points: 1000,
-      options: ["Home Alone 🏠🎄", "The Grinch", "The Santa Clause", "Elf"],
+      options: ["Frankrijk", "Rusland", "Verenigde Staten", "Canada"],
       correctOptionIndex: 0,
       correctOptionIndices: [0],
       questionType: "multiple_choice",
-      theme: "christmas",
+      theme: "default",
     },
     {
-      id: "q_xmas_5",
-      questionText: "Wat hangen mensen traditiegetrouw boven de deur om elkaar eronder te kussen?",
+      id: "q_sample_5",
+      questionText: "Hoeveel seconden zitten er precies in één uur?",
       imageUrl: "",
       timeLimit: 20,
       points: 1000,
-      options: ["Maretak (Mistletoe) 🌿", "Hulst met bessen", "Dennenkrans", "Kerstslinger"],
+      options: ["3.600 seconden", "3.000 seconden", "1.800 seconden", "6.000 seconden"],
       correctOptionIndex: 0,
       correctOptionIndices: [0],
       questionType: "multiple_choice",
-      theme: "christmas",
+      theme: "default",
     },
     {
-      id: "q_xmas_6",
-      questionText: "Hoeveel rendieren trekken volgens het klassieke kerstgedicht traditiegetrouw de arrenslee van de Kerstman (inclusief Rudolf)?",
+      id: "q_sample_6",
+      questionText: "Welk chemisch element heeft het symbool 'Au' in het periodiek systeem?",
       imageUrl: "",
       timeLimit: 25,
       points: 1000,
-      options: ["9 rendieren", "8 rendieren", "6 rendieren", "12 rendieren"],
+      options: ["Goud", "Zilver", "Argon", "Aluminium"],
       correctOptionIndex: 0,
       correctOptionIndices: [0],
       questionType: "multiple_choice",
-      theme: "christmas",
+      theme: "default",
     },
   ],
 };
@@ -185,9 +187,9 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
     try {
       const cached = localStorage.getItem("cached_quizzes");
       const parsed = cached ? JSON.parse(cached) : [];
-      return parsed.length > 0 ? parsed : [CHRISTMAS_SAMPLE_QUIZ];
+      return parsed.length > 0 ? parsed : [SAMPLE_QUIZ];
     } catch {
-      return [CHRISTMAS_SAMPLE_QUIZ];
+      return [SAMPLE_QUIZ];
     }
   });
 
@@ -208,9 +210,9 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [imageUrl, setImageUrl] = useState("");
-  const [theme, setTheme] = useState<"default" | "summer" | "winter" | "halloween" | "space" | "neon" | "christmas">("christmas");
-  const [lobbyTheme, setLobbyTheme] = useState<"default" | "summer" | "winter" | "halloween" | "space" | "neon" | "christmas">("christmas");
-  const [lobbyMusicUrl, setLobbyMusicUrl] = useState("https://www.image2url.com/r2/default/audio/1781202806102-a59be124-834b-4f52-af69-f27e4cd90e3e.mp3");
+  const [theme, setTheme] = useState<"default" | "summer" | "winter" | "halloween" | "space" | "neon">("default");
+  const [lobbyTheme, setLobbyTheme] = useState<"default" | "summer" | "winter" | "halloween" | "space" | "neon">("default");
+  const [lobbyMusicUrl, setLobbyMusicUrl] = useState("https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3");
   const [isSaving, setIsSaving] = useState(false);
 
   // Audio Preview state
@@ -313,7 +315,8 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
         const firstQ = qList[0];
         const quizTheme = q.theme || firstQ?.theme || "default";
         const quizLobbyTheme = q.lobby_theme || q.lobbyTheme || firstQ?.lobbyTheme || "default";
-        const quizLobbyMusicUrl = q.lobby_music_url || q.lobbyMusicUrl || firstQ?.lobbyMusicUrl || "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3";
+        const rawMusic = q.lobby_music_url || q.lobbyMusicUrl || firstQ?.lobbyMusicUrl || "";
+        const quizLobbyMusicUrl = (!rawMusic || rawMusic.includes("Timeline")) ? "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3" : rawMusic;
         return {
           id: q.id,
           title: q.title || "Naamloze Quiz",
@@ -330,7 +333,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
 
       let sorted = list.sort((a, b) => b.id.localeCompare(a.id));
       if (sorted.length === 0) {
-        sorted = [CHRISTMAS_SAMPLE_QUIZ];
+        sorted = [SAMPLE_QUIZ];
       }
       setQuizzes(sorted);
       try {
@@ -392,7 +395,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
     const lastAuth = localStorage.getItem("last_auth_action_timestamp");
     const now = Date.now();
     if (lastAuth && now - Number(lastAuth) < 5000) {
-      alert("In- en uitloggen gebeurt te snel! Wacht even.");
+      toast.warning("In- en uitloggen gebeurt te snel! Wacht even.");
       return;
     }
     localStorage.setItem("last_auth_action_timestamp", String(now));
@@ -589,7 +592,8 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
     const firstQ = quiz.questions[0];
     const quizTheme = quiz.theme || firstQ?.theme || "default";
     const quizLobbyTheme = quiz.lobbyTheme || firstQ?.lobbyTheme || "default";
-    const quizLobbyMusicUrl = quiz.lobbyMusicUrl || firstQ?.lobbyMusicUrl || "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3";
+    const rawMusic = quiz.lobbyMusicUrl || firstQ?.lobbyMusicUrl || "";
+    const quizLobbyMusicUrl = (!rawMusic || rawMusic.includes("Timeline")) ? "https://www.image2url.com/r2/default/audio/1781202460294-d546fcf7-83a2-4b68-9824-82d64768dffb.mp3" : rawMusic;
     setTheme(quizTheme);
     setLobbyTheme(quizLobbyTheme);
     setLobbyMusicUrl(quizLobbyMusicUrl);
@@ -640,7 +644,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
   const handleSaveManualQuiz = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!title.trim()) {
-      alert("Geef de quiz een titel.");
+      toast.warning("Geef de quiz een titel.");
       setActiveQuestionIdx(-1);
       return;
     }
@@ -653,7 +657,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
         const diffMs = now.getTime() - lastCreation.getTime();
         const minutesLeft = 10 - diffMs / (60 * 1000);
         if (minutesLeft > 0) {
-          alert(`Je kunt maar 1 quiz per 10 minuten aanmaken. Wacht nog ${Math.ceil(minutesLeft)} minuten.`);
+          toast.warning(`Je kunt maar 1 quiz per 10 minuten aanmaken. Wacht nog ${Math.ceil(minutesLeft)} minuten.`);
           return;
         }
       }
@@ -662,13 +666,13 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
     for (let i = 0; i < questions.length; i++) {
       const q = questions[i];
       if (!q.questionText.trim()) {
-        alert(`Vraag #${i + 1} heeft nog geen vraagtekst.`);
+        toast.warning(`Vraag #${i + 1} heeft nog geen vraagtekst.`);
         setActiveQuestionIdx(i);
         return;
       }
       for (let o = 0; o < q.options.length; o++) {
         if (!q.options[o].trim()) {
-          alert(`Vraag #${i + 1}, optie #${o + 1} is nog leeg.`);
+          toast.warning(`Vraag #${i + 1}, optie #${o + 1} is nog leeg.`);
           setActiveQuestionIdx(i);
           return;
         }
@@ -676,7 +680,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
       if (q.questionType !== "wheel_spin") {
         const corIndices = q.correctOptionIndices || [q.correctOptionIndex ?? 0];
         if (corIndices.length === 0) {
-          alert(`Vraag #${i + 1} moet ten minste één correct antwoord hebben.`);
+          toast.warning(`Vraag #${i + 1} moet ten minste één correct antwoord hebben.`);
           setActiveQuestionIdx(i);
           return;
         }
@@ -743,33 +747,34 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
       handleResetForm();
       setActiveTab("list");
       fetchQuizzes(true);
+      toast.success(editingQuizId ? "Wijzigingen opgeslagen!" : "Nieuwe quiz succesvol aangemaakt!");
     } catch (err: any) {
       console.error(err);
-      alert("Fout bij opslaan: " + err.message);
+      toast.error("Fout bij opslaan: " + err.message);
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleLoadChristmasSampleQuiz = async () => {
+  const handleLoadSampleQuiz = async () => {
     try {
       sfx.playCorrect();
       confetti({
         particleCount: 90,
         spread: 75,
         origin: { y: 0.6 },
-        colors: ["#dc2626", "#16a34a", "#fbbf24", "#ffffff"],
+        colors: ["#6366f1", "#ec4899", "#fbbf24", "#10b981"],
       });
 
-      const existing = quizzes.find((q) => q.id === CHRISTMAS_SAMPLE_QUIZ.id);
+      const existing = quizzes.find((q) => q.id === SAMPLE_QUIZ.id);
       if (existing) {
-        alert("De Kerstmis Special Quiz staat al in je lijst! Je kunt hem direct starten.");
+        toast.info("De voorbeeldquiz staat al in je lijst! Je kunt hem direct starten.");
         return;
       }
 
       const uId = await getUserId();
       const newQuiz: Quiz = {
-        ...CHRISTMAS_SAMPLE_QUIZ,
+        ...SAMPLE_QUIZ,
         creatorId: uId,
         createdAt: new Date().toISOString(),
       };
@@ -795,26 +800,159 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
       }).then(({ error }) => {
         if (error) console.warn("Supabase upsert warning:", error);
       });
+      toast.success("Voorbeeldquiz toegevoegd aan jouw overzicht!");
     } catch (e) {
-      console.error("Fout bij inladen kerstquiz:", e);
+      console.error("Fout bij inladen voorbeeldquiz:", e);
     }
   };
 
-  const handleDeleteQuiz = async (quizId: string) => {
-    if (!confirm("Weet je zeker dat je deze quiz wilt verwijderen? Dit kan niet ongedaan worden gemaakt.")) return;
+  const handleDeleteQuiz = (quizId: string) => {
+    toast.confirm({
+      title: "Quiz verwijderen?",
+      message: "Weet je zeker dat je deze quiz wilt verwijderen? Dit kan niet ongedaan worden gemaakt.",
+      confirmText: "Verwijderen",
+      cancelText: "Annuleren",
+      isDestructive: true,
+      onConfirm: async () => {
+        try {
+          const uId = await getUserId();
+          const { error } = await supabase
+            .from("quizzes")
+            .delete()
+            .eq("id", quizId)
+            .eq("created_by", uId);
+
+          if (error) throw new Error(error.message);
+          fetchQuizzes(true);
+          toast.success("Quiz succesvol verwijderd.");
+        } catch (error: any) {
+          console.error(error);
+          toast.error("Fout bij verwijderen quiz: " + error.message);
+        }
+      }
+    });
+  };
+
+  // Export Quiz to JSON
+  const handleExportQuiz = (quiz: Quiz) => {
+    try {
+      const exportData = {
+        ...quiz,
+        exportedAt: new Date().toISOString(),
+        format: "kahoti-quiz-v1",
+      };
+      const jsonStr = `data:text/json;charset=utf-8,${encodeURIComponent(JSON.stringify(exportData, null, 2))}`;
+      const downloadAnchor = document.createElement("a");
+      const cleanName = (parseQuizTitle(quiz.title || "").cleanTitle || "quiz").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30);
+      downloadAnchor.setAttribute("href", jsonStr);
+      downloadAnchor.setAttribute("download", `quiz_${cleanName}.json`);
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+      toast.success(`Quiz "${parseQuizTitle(quiz.title).cleanTitle}" geëxporteerd als JSON!`);
+    } catch (e: any) {
+      toast.error("Exporteren mislukt: " + e.message);
+    }
+  };
+
+  // File input ref for import
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Import Quiz from JSON
+  const handleImportQuiz = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (!parsed.title || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+        toast.error("Ongeldig JSON-bestand: titel en minstens één vraag zijn verplicht.");
+        return;
+      }
+      const uId = await getUserId();
+      const newId = `quiz_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const cleanTitle = parseQuizTitle(parsed.title).cleanTitle;
+      const newQuiz: Quiz = {
+        id: newId,
+        title: `${cleanTitle} (Geïmporteerd)`,
+        description: parsed.description || "",
+        imageUrl: parsed.imageUrl || "",
+        creatorId: uId,
+        createdAt: new Date().toISOString(),
+        theme: parsed.theme === "christmas" ? "default" : (parsed.theme || "default"),
+        lobbyTheme: parsed.lobbyTheme === "christmas" ? "default" : (parsed.lobbyTheme || "default"),
+        lobbyMusicUrl: parsed.lobbyMusicUrl || "",
+        questions: parsed.questions.map((q: any, i: number) => ({
+          id: `q_${Date.now()}_${i}`,
+          questionText: q.questionText || `Vraag ${i + 1}`,
+          imageUrl: q.imageUrl || "",
+          timeLimit: Number(q.timeLimit) || 20,
+          points: Number(q.points) || 1000,
+          options: Array.isArray(q.options) && q.options.length >= 2 ? q.options : ["Optie 1", "Optie 2"],
+          correctOptionIndex: typeof q.correctOptionIndex === "number" ? q.correctOptionIndex : 0,
+          correctOptionIndices: Array.isArray(q.correctOptionIndices) ? q.correctOptionIndices : [typeof q.correctOptionIndex === "number" ? q.correctOptionIndex : 0],
+          questionType: q.questionType || "multiple_choice",
+        })),
+      };
+
+      await supabase.from("quizzes").upsert({
+        id: newQuiz.id,
+        title: newQuiz.title,
+        description: newQuiz.description,
+        image_url: newQuiz.imageUrl || null,
+        created_by: uId,
+        created_at: newQuiz.createdAt,
+        questions: newQuiz.questions,
+        lobby_music_url: newQuiz.lobbyMusicUrl,
+      });
+
+      const updated = [newQuiz, ...quizzes];
+      setQuizzes(updated);
+      try {
+        localStorage.setItem("cached_quizzes", JSON.stringify(updated));
+      } catch (err) {}
+
+      toast.success(`Quiz "${newQuiz.title}" succesvol geïmporteerd!`);
+    } catch (err: any) {
+      toast.error("Importeren mislukt: " + err.message);
+    } finally {
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+  };
+
+  // Duplicate Quiz
+  const handleDuplicateQuiz = async (quiz: Quiz) => {
     try {
       const uId = await getUserId();
-      const { error } = await supabase
-        .from("quizzes")
-        .delete()
-        .eq("id", quizId)
-        .eq("created_by", uId);
-
-      if (error) throw new Error(error.message);
-      fetchQuizzes(true);
-    } catch (error: any) {
-      console.error(error);
-      alert("Fout bij verwijderen quiz: " + error.message);
+      const newId = `quiz_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const cleanName = parseQuizTitle(quiz.title || "").cleanTitle;
+      const copy: Quiz = {
+        ...quiz,
+        id: newId,
+        title: `${cleanName} (Kopie)`,
+        creatorId: uId,
+        createdAt: new Date().toISOString(),
+      };
+      await supabase.from("quizzes").upsert({
+        id: copy.id,
+        title: copy.title,
+        description: copy.description,
+        image_url: copy.imageUrl || null,
+        created_by: uId,
+        created_at: copy.createdAt,
+        questions: copy.questions,
+        lobby_music_url: copy.lobbyMusicUrl,
+      });
+      const updated = [copy, ...quizzes];
+      setQuizzes(updated);
+      try {
+        localStorage.setItem("cached_quizzes", JSON.stringify(updated));
+      } catch (err) {}
+      toast.success(`Kopie van "${cleanName}" aangemaakt!`);
+    } catch (e: any) {
+      toast.error("Dupliceren mislukt: " + e.message);
     }
   };
 
@@ -828,34 +966,39 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
   const currentQuestion = activeQuestionIdx >= 0 ? questions[activeQuestionIdx] : null;
 
   return (
-    <div id="quiz-manager-root" className="min-h-screen bg-slate-50/50 dark:bg-slate-950 pb-20 text-slate-900 dark:text-slate-100 relative">
-      {/* Festive Falling Snow Effect */}
-      <SnowEffect count={20} />
+    <div id="quiz-manager-root" className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-20 text-slate-900 dark:text-slate-100 relative">
+      {/* Hidden JSON Import Input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,application/json"
+        onChange={handleImportQuiz}
+        className="hidden"
+      />
+
       {/* Top Application Bar */}
-      <header id="quiz-manager-header" className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+      <header id="quiz-manager-header" className="sticky top-0 z-30 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-white/10 shadow-xs">
+        <div className="h-0.5 w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-400" />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               id="btn-nav-back"
               onClick={onBack}
-              className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer min-h-[44px]"
+              className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 transition-colors cursor-pointer min-h-[42px]"
             >
               <ArrowLeft className="w-4 h-4" />
               <span className="hidden sm:inline">{lang === "nl" ? "Startscherm" : "Home"}</span>
             </button>
-            <div className="h-4 w-px bg-slate-200 dark:border-slate-800" />
-            <div className="flex items-center gap-2">
-              <span className="w-8 h-8 rounded-lg bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold text-sm">
-                <Zap className="w-4 h-4" />
+            <div className="h-5 w-px bg-slate-200 dark:bg-white/10 shrink-0" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-sm shadow-indigo-600/25 shrink-0">
+                <Zap className="w-4 h-4 fill-current" />
               </span>
-              <div>
-                <h1 className="text-base font-bold text-slate-900 dark:text-white leading-tight flex items-center gap-2">
-                  <span>Kahoti Studio</span>
-                  <span className="text-[10px] bg-red-950/70 border border-red-700/50 text-amber-300 px-2 py-0.5 rounded-full font-mono font-bold flex items-center gap-1 shadow-xs">
-                    🎄 Kerst Editie 🎅
-                  </span>
+              <div className="min-w-0">
+                <h1 className="text-base font-display font-extrabold text-slate-900 dark:text-white leading-tight tracking-tight truncate">
+                  Kahoti Studio
                 </h1>
-                <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium block">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium block truncate">
                   {activeTab === "create"
                     ? editingQuizId
                       ? "Quiz bewerken"
@@ -867,17 +1010,17 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
           </div>
 
           {/* Right Status / Auth Chip */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 shrink-0">
             {currentUser ? (
-              <div id="user-profile-chip" className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
-                <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="font-semibold text-slate-700 dark:text-slate-300 truncate max-w-[130px] sm:max-w-[200px]">
+              <div id="user-profile-chip" className="flex items-center gap-2 pl-2.5 pr-1.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/10 text-xs">
+                <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                <span className="font-semibold text-slate-700 dark:text-slate-200 truncate max-w-[120px] sm:max-w-[190px]">
                   {currentUser.email}
                 </span>
                 <button
                   id="btn-signout"
                   onClick={handleSignOut}
-                  className="text-slate-400 hover:text-red-500 transition p-1 cursor-pointer"
+                  className="text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-full transition-colors p-1.5 cursor-pointer"
                   title="Uitloggen"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -891,10 +1034,10 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                 type="button"
                 onClick={() => handleSaveManualQuiz()}
                 disabled={isSaving}
-                className="hidden sm:flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-98 text-white font-bold text-xs shadow-sm shadow-purple-600/20 disabled:opacity-50 transition cursor-pointer min-h-[44px]"
+                className="btn-shimmer hidden sm:flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 active:scale-[0.98] text-white font-extrabold text-xs shadow-sm shadow-indigo-600/25 disabled:opacity-50 transition-transform cursor-pointer min-h-[42px]"
               >
-                {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                <span>{editingQuizId ? "Wijzigingen Opslaan" : "Quiz Opslaan"}</span>
+                {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                <span>{editingQuizId ? "Opslaan" : "Quiz Opslaan"}</span>
               </button>
             )}
           </div>
@@ -905,12 +1048,16 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
       <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
         {!currentUser ? (
           /* Authentication Card */
-          <div id="auth-panel" className="max-w-md mx-auto my-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 shadow-sm space-y-6">
-            <div className="text-center space-y-2">
-              <div className="w-12 h-12 rounded-2xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center mx-auto text-xl font-bold">
+          <div id="auth-panel" className="relative overflow-hidden max-w-md mx-auto my-12 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 rounded-3xl p-8 shadow-xl space-y-6">
+            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-400" />
+            <div className="text-center space-y-2 pt-1">
+              <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white flex items-center justify-center mx-auto shadow-lg shadow-indigo-600/25">
                 <Lock className="w-6 h-6" />
               </div>
-              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-600 dark:text-indigo-400 pt-1">
+                Kahoti Studio
+              </p>
+              <h2 className="text-2xl font-display font-extrabold text-slate-900 dark:text-white tracking-tight">
                 {authMode === "login" ? "Inloggen bij Kahoti" : "Account Registreren"}
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -920,7 +1067,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
 
             <form onSubmit={handleAuthSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                <label className="block text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.16em] mb-1.5">
                   E-mailadres
                 </label>
                 <input
@@ -930,12 +1077,12 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                   value={authEmail}
                   onChange={(e) => setAuthEmail(e.target.value)}
                   placeholder="jouw-email@voorbeeld.nl"
-                  className="w-full px-4 py-3 text-sm border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:ring-2 focus:ring-purple-500 outline-none transition"
+                  className="w-full px-4 py-3 text-sm border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none transition-colors"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                <label className="block text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.16em] mb-1.5">
                   Wachtwoord
                 </label>
                 <input
@@ -945,12 +1092,12 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
                   placeholder={authMode === "login" ? "Wachtwoord" : "Minimaal 6 karakters"}
-                  className="w-full px-4 py-3 text-sm border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:ring-2 focus:ring-purple-500 outline-none transition"
+                  className="w-full px-4 py-3 text-sm border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none transition-colors"
                 />
               </div>
 
               {authError && (
-                <div className="flex items-center gap-2 p-3 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-xl">
+                <div className="flex items-center gap-2 p-3 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/50 rounded-xl">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{authError}</span>
                 </div>
@@ -960,7 +1107,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                 id="btn-auth-submit"
                 type="submit"
                 disabled={authSubmitting}
-                className="w-full min-h-[44px] bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-bold py-3 px-6 rounded-xl transition cursor-pointer shadow-sm flex items-center justify-center gap-2 text-sm"
+                className="btn-shimmer w-full min-h-[48px] bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 active:scale-[0.98] disabled:opacity-50 text-white font-extrabold py-3 px-6 rounded-xl transition-transform cursor-pointer shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 text-sm"
               >
                 {authSubmitting ? (
                   <>
@@ -972,7 +1119,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                 )}
               </button>
 
-              <div className="text-center pt-2">
+              <div className="text-center pt-1">
                 <button
                   id="btn-toggle-auth-mode"
                   type="button"
@@ -980,7 +1127,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                     setAuthMode(authMode === "login" ? "register" : "login");
                     setAuthError("");
                   }}
-                  className="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                 >
                   {authMode === "login"
                     ? "Nog geen account? Registreer gratis"
@@ -992,55 +1139,69 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
         ) : (
           <>
             {/* View Mode Segmented Controls */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-              <div className="inline-flex p-1 bg-slate-200/70 dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800">
-                <button
-                  id="tab-quiz-list"
-                  type="button"
-                  onClick={() => setActiveTab("list")}
-                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px] ${
-                    activeTab === "list"
-                      ? "bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-300 shadow-sm"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                  }`}
-                >
-                  <Layers className="w-4 h-4" />
-                  <span>Mijn Quizzen</span>
-                  <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
-                    {quizzes.length}
-                  </span>
-                </button>
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex p-1 bg-slate-200/70 dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-white/10 gap-1">
+                  <button
+                    id="tab-quiz-list"
+                    type="button"
+                    onClick={() => setActiveTab("list")}
+                    className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-extrabold text-xs transition-colors cursor-pointer min-h-[42px] ${
+                      activeTab === "list"
+                        ? "bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 shadow-sm border border-slate-200/60 dark:border-white/10"
+                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                    }`}
+                  >
+                    <Layers className="w-4 h-4" />
+                    <span>Mijn Quizzen</span>
+                    <span className="ml-0.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 tabular-nums">
+                      {quizzes.length}
+                    </span>
+                  </button>
+
+                  <button
+                    id="tab-quiz-create"
+                    type="button"
+                    onClick={() => {
+                      handleResetForm();
+                      setActiveTab("create");
+                    }}
+                    className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-extrabold text-xs transition-colors cursor-pointer min-h-[42px] ${
+                      activeTab === "create"
+                        ? "bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 shadow-sm border border-slate-200/60 dark:border-white/10"
+                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                    }`}
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{editingQuizId ? "Quiz Bewerken" : "Nieuwe Quiz"}</span>
+                  </button>
+                </div>
 
                 <button
-                  id="tab-quiz-create"
                   type="button"
-                  onClick={() => {
-                    handleResetForm();
-                    setActiveTab("create");
-                  }}
-                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px] ${
-                    activeTab === "create"
-                      ? "bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-300 shadow-sm"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                  }`}
+                  onClick={handleLoadSampleQuiz}
+                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs transition-colors cursor-pointer min-h-[42px] bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 border border-indigo-200/80 dark:border-indigo-700/50 text-indigo-700 dark:text-indigo-300"
+                  title="Laad een voorbeeldquiz met 6 algemene kennisvragen"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>{editingQuizId ? "Quiz Bewerken" : "Nieuwe Quiz"}</span>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Voorbeeldquiz</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleLoadChristmasSampleQuiz}
-                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px] bg-red-950/60 hover:bg-red-900/80 border border-red-700/50 text-amber-300 shadow-sm"
-                  title="Laad een complete kerstquiz met 6 feestelijke vragen"
-                >
-                  <Sparkles className="w-4 h-4 text-amber-400 animate-pulse" />
-                  <span>🎄 Laad Kerstmis Quiz 🎅</span>
-                </button>
+                {activeTab === "list" && (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs transition-colors cursor-pointer min-h-[42px] bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200"
+                    title="Importeer een quiz vanuit JSON"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Importeer JSON</span>
+                  </button>
+                )}
               </div>
 
               {activeTab === "list" && quizzes.length > 0 && (
-                <div className="relative w-full sm:w-72">
+                <div className="relative w-full lg:w-72">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     id="search-quiz-input"
@@ -1048,12 +1209,12 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Zoek een quiz..."
-                    className="w-full pl-9 pr-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:ring-2 focus:ring-purple-500"
+                    className="w-full pl-9 pr-9 py-2.5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-colors"
                   />
                   {searchQuery && (
                     <button
                       onClick={() => setSearchQuery("")}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1064,36 +1225,73 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
 
             {/* TAB: LIST */}
             {activeTab === "list" && (
-              <div id="quiz-list-view">
+              <div id="quiz-list-view" className="space-y-5">
+                {/* Compact Library Stats Strip */}
+                {!isLoading && quizzes.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 rounded-2xl px-4 py-3 flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                        <Layers className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Quizzen</p>
+                        <p className="text-lg font-display font-extrabold text-slate-900 dark:text-white tabular-nums leading-tight">{quizzes.length}</p>
+                      </div>
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 rounded-2xl px-4 py-3 flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-500/15 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                        <HelpCircle className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Totaal Vragen</p>
+                        <p className="text-lg font-display font-extrabold text-slate-900 dark:text-white tabular-nums leading-tight">
+                          {quizzes.reduce((sum, q) => sum + (q.questions?.length || 0), 0)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="hidden sm:flex bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 rounded-2xl px-4 py-3 items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <Clock className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Speeltijd Totaal</p>
+                        <p className="text-lg font-display font-extrabold text-slate-900 dark:text-white tabular-nums leading-tight">
+                          ~{Math.max(1, Math.round(quizzes.reduce((sum, q) => sum + (q.questions?.reduce((qs, item) => qs + (Number(item.timeLimit) || 20), 0) || 0), 0) / 60))} min
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {isLoading ? (
                   <div className="flex flex-col items-center justify-center py-24">
-                    <Loader2 className="w-8 h-8 text-purple-600 animate-spin mb-3" />
+                    <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mb-3" />
                     <p className="text-sm text-slate-500 font-medium">Jouw quizzen ophalen...</p>
                   </div>
                 ) : filteredQuizzes.length === 0 ? (
                   <div
                     id="empty-quizzes-card"
-                    className="text-center py-16 px-6 bg-white dark:bg-slate-900 rounded-3xl border border-dashed border-red-800/40 max-w-lg mx-auto my-8 shadow-sm"
+                    className="relative overflow-hidden text-center py-16 px-6 bg-white dark:bg-slate-900 rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 max-w-lg mx-auto my-8 shadow-sm"
                   >
-                    <div className="w-16 h-16 rounded-2xl bg-red-950/60 border border-red-800/50 text-red-400 flex items-center justify-center mx-auto mb-4 text-3xl">
-                      🎄
+                    <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-500/15 to-violet-500/15 border border-indigo-200/70 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto mb-4">
+                      <Layers className="w-8 h-8" />
                     </div>
-                    <h3 className="text-lg font-bold text-slate-800 dark:text-white mb-2">
+                    <h3 className="text-xl font-display font-extrabold text-slate-900 dark:text-white mb-2">
                       {searchQuery ? "Geen quizzen gevonden" : "Nog geen quizzen aangemaakt"}
                     </h3>
                     <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
                       {searchQuery
                         ? "Probeer een andere zoekterm om jouw quiz te vinden."
-                        : "Start direct met onze officiële kerstspecial of bouw je eigen feestelijke quiz!"}
+                        : "Start direct met onze voorbeeldquiz of bouw je eigen quiz!"}
                     </p>
                     <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
                       <button
                         type="button"
-                        onClick={handleLoadChristmasSampleQuiz}
-                        className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-emerald-600 hover:from-red-500 hover:to-emerald-500 text-white font-bold text-xs uppercase tracking-wider shadow-md transition cursor-pointer min-h-[44px]"
+                        onClick={handleLoadSampleQuiz}
+                        className="btn-shimmer inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-extrabold text-xs uppercase tracking-wider shadow-md transition-transform active:scale-[0.98] cursor-pointer min-h-[44px]"
                       >
-                        <Sparkles className="w-4 h-4 text-amber-300 animate-pulse" />
-                        <span>🎄 Laad Direct Kerstquiz 🎅</span>
+                        <Sparkles className="w-4 h-4 text-white" />
+                        <span>Voorbeeldquiz Laden</span>
                       </button>
                       <button
                         id="btn-create-first-quiz"
@@ -1102,7 +1300,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                           handleResetForm();
                           setActiveTab("create");
                         }}
-                        className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs uppercase tracking-wider shadow-sm transition cursor-pointer min-h-[44px]"
+                        className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white font-bold text-xs uppercase tracking-wider shadow-sm transition-colors cursor-pointer min-h-[44px]"
                       >
                         <Plus className="w-4 h-4" />
                         <span>{searchQuery ? "Nieuwe Quiz Maken" : "Zelf Maken"}</span>
@@ -1114,108 +1312,146 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                     {filteredQuizzes.map((quiz) => {
                       const { cleanTitle, isVerified } = parseQuizTitle(quiz.title || "");
                       const quizThemeMeta = THEME_OPTIONS.find((t) => t.id === quiz.theme) || THEME_OPTIONS[0];
+                      const themeBannerGradient =
+                        quiz.theme === "summer"
+                          ? "from-amber-400 via-orange-400 to-sky-400"
+                          : quiz.theme === "winter"
+                          ? "from-sky-400 via-cyan-400 to-indigo-400"
+                          : quiz.theme === "halloween"
+                          ? "from-purple-700 via-violet-800 to-orange-600"
+                          : quiz.theme === "space"
+                          ? "from-slate-900 via-indigo-900 to-violet-900"
+                          : quiz.theme === "neon"
+                          ? "from-fuchsia-600 via-purple-600 to-cyan-500"
+                          : "from-indigo-600 via-violet-600 to-sky-500";
+                      const estMinutes = Math.max(
+                        1,
+                        Math.round((quiz.questions?.reduce((sum, q) => sum + (Number(q.timeLimit) || 20), 0) || 0) / 60)
+                      );
 
                       return (
                         <div
                           key={quiz.id}
                           id={`quiz-card-${quiz.id}`}
-                          className="group bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md hover:border-purple-200 dark:hover:border-purple-900/60 transition-all flex flex-col justify-between overflow-hidden"
+                          className="group bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-sm hover:shadow-lg hover:border-indigo-300 dark:hover:border-indigo-500/40 transition-shadow flex flex-col justify-between overflow-hidden"
                         >
                           <div>
                             {/* Card Header Media */}
                             {quiz.imageUrl ? (
-                              <div className="relative h-44 w-full overflow-hidden bg-slate-100 dark:bg-slate-800 border-b border-slate-100 dark:border-slate-800">
+                              <div className="relative h-40 w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
                                 <img
                                   src={quiz.imageUrl}
                                   alt={cleanTitle}
                                   referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover group-hover:scale-103 transition duration-500"
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                                   onError={(e) => {
                                     e.currentTarget.style.display = "none";
                                   }}
                                 />
-                                <div className="absolute top-3 right-3 flex items-center gap-1.5">
-                                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-black/60 backdrop-blur-md text-white border border-white/10 shadow-sm">
+                                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent pointer-events-none" />
+                                <div className="absolute top-3 right-3">
+                                  <span className="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-slate-950/80 text-white border border-white/15 shadow-sm tabular-nums">
                                     {quiz.questions?.length || 0} vragen
                                   </span>
                                 </div>
                               </div>
                             ) : (
-                              <div className="h-24 w-full bg-slate-100 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800 p-4 flex items-center justify-between">
-                                <div className="flex items-center gap-2">
-                                  <div className="w-8 h-8 rounded-lg bg-white dark:bg-slate-700 flex items-center justify-center text-purple-600 dark:text-purple-400 shadow-xs">
-                                    <quizThemeMeta.icon className="w-4 h-4" />
-                                  </div>
-                                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                                    {quizThemeMeta.label}
-                                  </span>
+                              <div className={`relative h-28 w-full bg-gradient-to-br ${themeBannerGradient} p-4 flex items-start justify-between overflow-hidden`}>
+                                <div className="w-10 h-10 rounded-xl bg-white/20 border border-white/25 text-white flex items-center justify-center shadow-sm">
+                                  <quizThemeMeta.icon className="w-5 h-5" />
                                 </div>
-                                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200/60 dark:border-purple-800/40">
+                                <span className="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-black/25 text-white border border-white/20 tabular-nums">
                                   {quiz.questions?.length || 0} vragen
+                                </span>
+                                <span className="absolute bottom-2.5 left-4 text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-white/85">
+                                  {quizThemeMeta.label}
                                 </span>
                               </div>
                             )}
 
                             {/* Card Content */}
                             <div className="p-5">
-                              <div className="flex items-start justify-between gap-2 mb-2">
-                                <h3 className="text-base font-bold text-slate-900 dark:text-white leading-snug line-clamp-1 flex items-center gap-1.5">
-                                  <span>{cleanTitle}</span>
+                              <div className="flex items-start justify-between gap-2 mb-1.5">
+                                <h3 className="text-base font-display font-extrabold text-slate-900 dark:text-white leading-snug line-clamp-1 flex items-center gap-1.5">
+                                  <span className="truncate">{cleanTitle}</span>
                                   {isVerified && (
                                     <span
-                                      className="inline-flex items-center justify-center bg-blue-500 text-white rounded-full w-4 h-4 text-[9px] font-bold shrink-0 shadow-xs"
+                                      className="inline-flex items-center justify-center bg-blue-500 text-white rounded-full w-4 h-4 text-[9px] font-bold shrink-0"
                                       title="Geverifieerde Quiz"
                                     >
-                                      <Check className="w-2.5 h-2.5" />
+                                      <Check className="w-2.5 h-2.5 stroke-[3]" />
                                     </span>
                                   )}
                                 </h3>
                               </div>
 
-                              <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 min-h-[32px] mb-4">
+                              <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 min-h-[34px] mb-4 leading-relaxed">
                                 {quiz.description || "Geen beschrijving opgegeven."}
                               </p>
 
-                              {/* Badges / Metadata */}
-                              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800/60 text-[11px] text-slate-500">
-                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 font-medium">
-                                  <quizThemeMeta.icon className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                              {/* Metadata Strip */}
+                              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                                <span className="inline-flex items-center gap-1">
+                                  <quizThemeMeta.icon className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
                                   <span>{quizThemeMeta.label}</span>
+                                </span>
+                                <span className="text-slate-300 dark:text-slate-700">·</span>
+                                <span className="inline-flex items-center gap-1 tabular-nums">
+                                  <Clock className="w-3.5 h-3.5 text-slate-400" />
+                                  <span>~{estMinutes} min</span>
                                 </span>
                               </div>
                             </div>
                           </div>
 
                           {/* Card Actions */}
-                          <div className="p-4 bg-slate-50/60 dark:bg-slate-950/40 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-2">
+                          <div className="px-4 py-3.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-100 dark:border-white/10 flex items-center gap-2">
                             <button
                               id={`btn-host-quiz-${quiz.id}`}
                               type="button"
                               onClick={() => onHostGame(quiz)}
-                              className="flex-1 min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-98 text-white font-bold text-xs shadow-xs transition cursor-pointer"
+                              className="btn-shimmer flex-1 min-h-[42px] flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 active:scale-[0.98] text-white font-extrabold text-xs shadow-sm shadow-indigo-600/20 transition-transform cursor-pointer"
                             >
                               <Play className="w-3.5 h-3.5 fill-current" />
-                              <span>Host Quiz</span>
+                              <span>Host</span>
                             </button>
 
                             <button
                               id={`btn-edit-quiz-${quiz.id}`}
                               type="button"
                               onClick={() => handleEditQuiz(quiz)}
-                              className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:text-purple-600 hover:border-purple-300 dark:hover:border-purple-800 font-bold text-xs transition cursor-pointer"
+                              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-300 hover:border-indigo-300 dark:hover:border-indigo-500/50 font-bold text-xs transition-colors cursor-pointer"
                               title="Quiz Bewerken"
                             >
                               Bewerken
                             </button>
 
                             <button
+                              type="button"
+                              onClick={() => handleDuplicateQuiz(quiz)}
+                              className="min-h-[42px] w-[42px] rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 hover:border-indigo-300 dark:hover:border-indigo-500/50 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                              title="Dupliceren"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleExportQuiz(quiz)}
+                              className="min-h-[42px] w-[42px] rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-300 hover:border-emerald-300 dark:hover:border-emerald-500/50 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                              title="Exporteer JSON"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
                               id={`btn-delete-quiz-${quiz.id}`}
                               type="button"
                               onClick={() => handleDeleteQuiz(quiz.id)}
-                              className="min-h-[44px] p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-400 hover:text-red-600 hover:border-red-200 dark:hover:border-red-900/60 transition cursor-pointer flex items-center justify-center"
+                              className="min-h-[42px] w-[42px] rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-300 dark:hover:border-rose-500/50 transition-colors cursor-pointer flex items-center justify-center shrink-0"
                               title="Verwijderen"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
@@ -1231,15 +1467,15 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
               <div id="quiz-builder-studio" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start pb-12">
                 {/* LEFT SIDEBAR: Slide Navigator */}
                 <div className="lg:col-span-4 xl:col-span-3 space-y-3 lg:sticky lg:top-24">
-                  <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                      <div className="flex items-center gap-1.5">
-                        <Film className="w-4 h-4 text-purple-600" />
-                        <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  <div className="bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-white/10">
+                      <div className="flex items-center gap-2">
+                        <Film className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                        <span className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-slate-700 dark:text-slate-200">
                           Dia Navigator
                         </span>
                       </div>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 tabular-nums">
                         {questions.length + 1} dia's
                       </span>
                     </div>
@@ -1249,27 +1485,27 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                       id="slide-tab-settings"
                       type="button"
                       onClick={() => setActiveQuestionIdx(-1)}
-                      className={`w-full text-left p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                      className={`w-full text-left p-3 rounded-2xl border transition-colors cursor-pointer flex items-center justify-between gap-3 ${
                         activeQuestionIdx === -1
-                          ? "bg-purple-50 dark:bg-purple-950/40 border-purple-400 dark:border-purple-600 ring-2 ring-purple-500/20"
-                          : "bg-slate-50/70 dark:bg-slate-950/50 border-slate-200 dark:border-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800/40"
+                          ? "bg-indigo-50/90 dark:bg-indigo-500/15 border-indigo-400 dark:border-indigo-400/60 ring-2 ring-indigo-500/15"
+                          : "bg-slate-50/70 dark:bg-slate-950/50 border-slate-200/80 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5"
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-purple-600 text-white flex items-center justify-center text-sm font-bold shrink-0">
+                        <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                           <Settings className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                          <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block truncate">
+                          <span className="text-xs font-extrabold text-slate-900 dark:text-white block truncate">
                             {title.trim() || "Quiz Algemeen"}
                           </span>
-                          <span className="text-[11px] text-slate-400 dark:text-slate-500 block truncate">
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
                             Titel, cover & muziek
                           </span>
                         </div>
                       </div>
                       {activeQuestionIdx === -1 && (
-                        <div className="w-2 h-2 rounded-full bg-purple-600 shrink-0" />
+                        <div className="w-2 h-2 rounded-full bg-indigo-600 dark:bg-indigo-400 shrink-0" />
                       )}
                     </button>
 
@@ -1284,19 +1520,23 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                             key={idx}
                             id={`slide-item-${idx}`}
                             onClick={() => setActiveQuestionIdx(idx)}
-                            className={`group relative p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                            className={`group relative p-3 rounded-2xl border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                               isActive
-                                ? "bg-purple-50 dark:bg-purple-950/40 border-purple-400 dark:border-purple-600 ring-2 ring-purple-500/20"
-                                : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                                ? "bg-indigo-50/90 dark:bg-indigo-500/15 border-indigo-400 dark:border-indigo-400/60 ring-2 ring-indigo-500/15"
+                                : "bg-white dark:bg-slate-900/80 border-slate-200/80 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5"
                             }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                              <span className="w-6 h-6 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center font-bold text-[11px] shrink-0">
+                              <span className={`w-6 h-6 rounded-lg flex items-center justify-center font-mono font-bold text-[11px] shrink-0 ${
+                                isActive
+                                  ? "bg-indigo-600 text-white"
+                                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                              }`}>
                                 {idx + 1}
                               </span>
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5 mb-0.5">
-                                  <span className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded border ${typeMeta.color}`}>
+                                  <span className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${typeMeta.color}`}>
                                     <typeMeta.icon className="w-2.5 h-2.5" />
                                     <span>{typeMeta.label}</span>
                                   </span>
@@ -1312,8 +1552,8 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                               </div>
                             </div>
 
-                            {/* Hover / Action bar */}
-                            <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                            {/* Slide Action Bar */}
+                            <div className="flex items-center gap-0.5 opacity-60 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0">
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -1321,7 +1561,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                   handleMoveQuestion(idx, "up");
                                 }}
                                 disabled={idx === 0}
-                                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-20 cursor-pointer"
+                                className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-white disabled:opacity-20 cursor-pointer"
                                 title="Omhoog verplaatsen"
                               >
                                 <ChevronUp className="w-3.5 h-3.5" />
@@ -1333,7 +1573,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                   handleMoveQuestion(idx, "down");
                                 }}
                                 disabled={idx === questions.length - 1}
-                                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-20 cursor-pointer"
+                                className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-white disabled:opacity-20 cursor-pointer"
                                 title="Omlaag verplaatsen"
                               >
                                 <ChevronDown className="w-3.5 h-3.5" />
@@ -1344,7 +1584,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                   e.stopPropagation();
                                   handleDuplicateQuestion(idx);
                                 }}
-                                className="p-1 text-slate-400 hover:text-purple-600 cursor-pointer"
+                                className="p-1 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 cursor-pointer"
                                 title="Dupliceren"
                               >
                                 <Copy className="w-3.5 h-3.5" />
@@ -1356,7 +1596,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                     e.stopPropagation();
                                     handleRemoveQuestion(idx);
                                   }}
-                                  className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                                  className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
                                   title="Verwijderen"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
@@ -1373,7 +1613,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                       id="btn-add-question"
                       type="button"
                       onClick={handleAddQuestion}
-                      className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-98 text-white font-bold text-xs uppercase tracking-wider shadow-xs transition cursor-pointer"
+                      className="btn-shimmer w-full min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 active:scale-[0.98] text-white font-extrabold text-xs uppercase tracking-wider shadow-sm shadow-indigo-600/20 transition-transform cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Vraag Toevoegen</span>
@@ -1385,20 +1625,21 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                 <div className="lg:col-span-8 xl:col-span-9 space-y-6">
                   {activeQuestionIdx === -1 ? (
                     /* MASTER SETTINGS PANEL */
-                    <div id="panel-quiz-settings" className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-xs space-y-6">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-5 border-b border-slate-100 dark:border-slate-800">
+                    <div id="panel-quiz-settings" className="relative overflow-hidden bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200/80 dark:border-white/10 shadow-sm space-y-6">
+                      <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-400" />
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-5 border-b border-slate-100 dark:border-white/10">
                         <div>
-                          <span className="text-[11px] font-bold text-purple-600 uppercase tracking-wider block mb-1">
+                          <span className="font-mono text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-[0.18em] block mb-1">
                             Algemene Instellingen
                           </span>
-                          <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+                          <h2 className="text-xl font-display font-extrabold text-slate-900 dark:text-white tracking-tight">
                             Quiz Details & Sfeer
                           </h2>
                         </div>
                         <button
                           type="button"
                           onClick={() => setActiveQuestionIdx(0)}
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                         >
                           <span>Ga naar vraag #1</span>
                           <ArrowRight className="w-3.5 h-3.5" />
@@ -1408,7 +1649,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                       <div className="space-y-5">
                         {/* Title Input */}
                         <div>
-                          <label htmlFor="quiz-title-input" className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">
+                          <label htmlFor="quiz-title-input" className="block text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.16em] mb-2">
                             Quiz Titel *
                           </label>
                           <input
@@ -1418,13 +1659,13 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                             value={title}
                             onChange={(e) => setTitle(e.target.value)}
                             placeholder="Bijv. De Grote Vrienden Quiz of Film Trivia"
-                            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:ring-2 focus:ring-purple-500 outline-none text-base font-bold transition"
+                            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-base font-bold transition-colors"
                           />
                         </div>
 
                         {/* Description */}
                         <div>
-                          <label htmlFor="quiz-desc-input" className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">
+                          <label htmlFor="quiz-desc-input" className="block text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.16em] mb-2">
                             Korte Omschrijving
                           </label>
                           <textarea
@@ -1432,7 +1673,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
                             placeholder="Waar gaat deze quiz over? Wie kan er meedoen?"
-                            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:ring-2 focus:ring-purple-500 outline-none text-sm font-medium transition h-20 resize-none"
+                            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm font-medium transition-colors h-20 resize-none"
                           />
                         </div>
 
@@ -1450,14 +1691,14 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                         {/* Themes Selection */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
                           <div>
-                            <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">
+                            <label className="block text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.16em] mb-2">
                               Achtergrond Vragen
                             </label>
                             <select
                               id="select-quiz-theme"
                               value={theme}
                               onChange={(e) => setTheme(e.target.value as any)}
-                              className="w-full px-4 py-3 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:ring-2 focus:ring-purple-500 outline-none font-bold text-sm cursor-pointer"
+                              className="w-full px-4 py-3 border border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none font-bold text-sm cursor-pointer transition-colors"
                             >
                               {THEME_OPTIONS.map((opt) => (
                                 <option key={opt.id} value={opt.id}>
@@ -1468,14 +1709,14 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                           </div>
 
                           <div>
-                            <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">
+                            <label className="block text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.16em] mb-2">
                               Achtergrond Lobby
                             </label>
                             <select
                               id="select-lobby-theme"
                               value={lobbyTheme}
                               onChange={(e) => setLobbyTheme(e.target.value as any)}
-                              className="w-full px-4 py-3 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:ring-2 focus:ring-purple-500 outline-none font-bold text-sm cursor-pointer"
+                              className="w-full px-4 py-3 border border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none font-bold text-sm cursor-pointer transition-colors"
                             >
                               {THEME_OPTIONS.map((opt) => (
                                 <option key={opt.id} value={opt.id}>
@@ -1488,7 +1729,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
 
                         {/* Lobby Music Selector with Audio Preview */}
                         <div className="pt-2">
-                          <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">
+                          <label className="block text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.16em] mb-2">
                             Lobby Achtergrondmuziek
                           </label>
                           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -1496,7 +1737,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                               id="select-lobby-music"
                               value={lobbyMusicUrl}
                               onChange={(e) => setLobbyMusicUrl(e.target.value)}
-                              className="flex-1 px-4 py-3 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:ring-2 focus:ring-purple-500 outline-none font-bold text-sm cursor-pointer"
+                              className="flex-1 px-4 py-3 border border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none font-bold text-sm cursor-pointer transition-colors"
                             >
                               {MUSIC_OPTIONS.map((m, idx) => (
                                 <option key={idx} value={m.url}>
@@ -1509,7 +1750,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                               id="btn-preview-music"
                               type="button"
                               onClick={() => handleToggleMusicPreview(lobbyMusicUrl)}
-                              className="min-h-[44px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-bold text-xs hover:bg-purple-100 transition cursor-pointer shrink-0"
+                              className="min-h-[44px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-bold text-xs hover:bg-indigo-100 dark:hover:bg-indigo-500/25 transition-colors cursor-pointer shrink-0"
                             >
                               {playingMusicUrl === lobbyMusicUrl ? (
                                 <>
@@ -1529,18 +1770,19 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                     </div>
                   ) : currentQuestion ? (
                     /* QUESTION EDITOR PANEL */
-                    <div id={`panel-question-editor-${activeQuestionIdx}`} className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-xs space-y-6">
+                    <div id={`panel-question-editor-${activeQuestionIdx}`} className="relative overflow-hidden bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200/80 dark:border-white/10 shadow-sm space-y-6">
+                      <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-400" />
                       {/* Question Header & Quick Actions */}
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-slate-100 dark:border-slate-800">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-slate-100 dark:border-white/10">
                         <div className="flex items-center gap-3">
-                          <span className="w-8 h-8 rounded-xl bg-purple-600 text-white flex items-center justify-center font-bold text-sm">
+                          <span className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white flex items-center justify-center font-mono font-extrabold text-sm shadow-sm shadow-indigo-600/25">
                             #{activeQuestionIdx + 1}
                           </span>
                           <div>
-                            <span className="text-[11px] font-bold text-purple-600 uppercase tracking-wider block">
+                            <span className="font-mono text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-[0.18em] block">
                               Vraag Editor
                             </span>
-                            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                            <h2 className="text-lg font-display font-extrabold text-slate-900 dark:text-white tracking-tight">
                               Vraag #{activeQuestionIdx + 1} Bewerken
                             </h2>
                           </div>
@@ -1582,7 +1824,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                           value={currentQuestion.questionText}
                           onChange={(e) => handleQuestionChange(activeQuestionIdx, "questionText", e.target.value)}
                           placeholder="Bijv. Wat is de hoofdstad van Frankrijk?"
-                          className="w-full px-4 py-3.5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:ring-2 focus:ring-purple-500 outline-none text-base font-bold transition placeholder-slate-400"
+                          className="w-full px-4 py-3.5 border border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none text-base font-bold transition-colors placeholder-slate-400"
                         />
                       </div>
 
@@ -1600,7 +1842,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                       {/* Parameters Grid */}
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
                         <div>
-                          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">
+                          <label className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.16em] mb-2">
                             <Timer className="w-3.5 h-3.5 text-slate-400" />
                             <span>Antwoordtijd</span>
                           </label>
@@ -1608,7 +1850,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                             id={`select-timelimit-${activeQuestionIdx}`}
                             value={currentQuestion.timeLimit}
                             onChange={(e) => handleQuestionChange(activeQuestionIdx, "timeLimit", e.target.value)}
-                            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-950 text-slate-900 dark:text-white font-bold text-sm outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
+                            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-700/80 rounded-xl bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white font-bold text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 cursor-pointer transition-colors"
                           >
                             <option value={10}>10 seconden (Snel)</option>
                             <option value={20}>20 seconden (Standaard)</option>
@@ -1618,7 +1860,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                         </div>
 
                         <div>
-                          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">
+                          <label className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.16em] mb-2">
                             <Trophy className="w-3.5 h-3.5 text-slate-400" />
                             <span>Puntenwaarde</span>
                           </label>
@@ -1626,7 +1868,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                             id={`select-points-${activeQuestionIdx}`}
                             value={currentQuestion.points}
                             onChange={(e) => handleQuestionChange(activeQuestionIdx, "points", e.target.value)}
-                            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-950 text-slate-900 dark:text-white font-bold text-sm outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
+                            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-700/80 rounded-xl bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white font-bold text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 cursor-pointer transition-colors"
                           >
                             <option value={500}>500 pt (Basis)</option>
                             <option value={1000}>1000 pt (Standaard)</option>
@@ -1635,7 +1877,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                         </div>
 
                         <div>
-                          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">
+                          <label className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-[0.16em] mb-2">
                             <Gamepad2 className="w-3.5 h-3.5 text-slate-400" />
                             <span>Type Vraag</span>
                           </label>
@@ -1643,7 +1885,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                             id={`select-type-${activeQuestionIdx}`}
                             value={currentQuestion.questionType || "multiple_choice"}
                             onChange={(e) => handleQuestionChange(activeQuestionIdx, "questionType", e.target.value)}
-                            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-950 text-slate-900 dark:text-white font-bold text-sm outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
+                            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-700/80 rounded-xl bg-slate-50/60 dark:bg-slate-950 text-slate-900 dark:text-white font-bold text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 cursor-pointer transition-colors"
                           >
                             <option value="multiple_choice">Meerkeuze (2-6 opties)</option>
                             <option value="true_false">Waar of Niet Waar</option>
@@ -1674,7 +1916,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                 id={`btn-add-option-${activeQuestionIdx}`}
                                 type="button"
                                 onClick={() => handleAddOptionToQuestion(activeQuestionIdx)}
-                                className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40 transition cursor-pointer"
+                                className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-500/15 transition-colors cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 <span>Optie toevoegen ({currentQuestion.options.length}/6)</span>
@@ -1746,7 +1988,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                             <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
                               <div className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-400">
                                 <span>Correct antwoord op de schuifbalk:</span>
-                                <span className="text-purple-600 dark:text-purple-400 font-extrabold text-sm">
+                                <span className="text-indigo-600 dark:text-indigo-300 font-mono font-extrabold text-sm tabular-nums">
                                   {currentQuestion.correctOptionIndex ?? 5}
                                 </span>
                               </div>
@@ -1758,7 +2000,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                 step={currentQuestion.sliderStep ?? 1}
                                 value={currentQuestion.correctOptionIndex ?? 5}
                                 onChange={(e) => handleQuestionChange(activeQuestionIdx, "correctOptionIndex", Number(e.target.value))}
-                                className="w-full accent-purple-600 cursor-pointer"
+                                className="w-full accent-indigo-600 cursor-pointer"
                               />
                             </div>
                           </div>
@@ -1778,7 +2020,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                     handleQuestionChange(activeQuestionIdx, "correctOptionIndices", [oIdx]);
                                     handleQuestionChange(activeQuestionIdx, "correctOptionIndex", oIdx);
                                   }}
-                                  className={`p-6 rounded-2xl border-2 transition-all cursor-pointer text-left flex items-center justify-between min-h-[72px] ${
+                                  className={`p-6 rounded-2xl border-2 transition-colors cursor-pointer text-left flex items-center justify-between min-h-[72px] ${
                                     isCorrect
                                       ? isTrue
                                         ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-900 dark:text-emerald-100 shadow-sm"
@@ -1820,14 +2062,14 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                         ) : currentQuestion.questionType === "puzzle" ? (
                           /* PUZZLE MODULE */
                           <div className="space-y-2.5">
-                            <p className="text-xs text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 p-3 rounded-xl border border-purple-200 dark:border-purple-800/60 font-semibold flex items-start gap-2">
-                              <Lightbulb className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
+                            <p className="text-xs text-indigo-700 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-500/15 p-3.5 rounded-2xl border border-indigo-200/80 dark:border-indigo-500/30 font-semibold flex items-start gap-2">
+                              <Lightbulb className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
                               <span>Typ de items hieronder in de <strong>juiste volgorde</strong>. Spelers moeten ze live op hun telefoon in deze exacte volgorde slepen!</span>
                             </p>
                             <div className="space-y-2">
                               {currentQuestion.options.map((opt, oIdx) => (
-                                <div key={oIdx} className="flex items-center gap-2 bg-slate-50 dark:bg-slate-950/60 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
-                                  <span className="w-7 h-7 rounded-lg bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 flex items-center justify-center font-black text-xs shrink-0">
+                                <div key={oIdx} className="flex items-center gap-2 bg-slate-50 dark:bg-slate-950/60 p-2.5 rounded-2xl border border-slate-200/80 dark:border-white/10">
+                                  <span className="w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 flex items-center justify-center font-mono font-extrabold text-xs shrink-0">
                                     #{oIdx + 1}
                                   </span>
                                   <input
@@ -1837,7 +2079,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                     value={opt}
                                     onChange={(e) => handleOptionChange(activeQuestionIdx, oIdx, e.target.value)}
                                     placeholder={`Stap #${oIdx + 1}`}
-                                    className="flex-1 bg-white dark:bg-slate-900 px-3 py-2 border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-semibold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-purple-500"
+                                    className="flex-1 bg-white dark:bg-slate-900 px-3 py-2 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm font-semibold text-slate-900 dark:text-white outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-colors"
                                   />
                                   {currentQuestion.options.length > 2 && (
                                     <button
@@ -1884,10 +2126,10 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                 <div
                                   key={oIdx}
                                   id={`option-card-${oIdx}`}
-                                  className={`flex items-center gap-2 p-2 rounded-xl border transition-all ${
+                                  className={`flex items-center gap-2 p-2.5 rounded-2xl border transition-colors ${
                                     isCorrect
-                                      ? "ring-2 ring-emerald-500/50 bg-emerald-50/30 dark:bg-emerald-950/20 border-emerald-400"
-                                      : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"
+                                      ? "ring-2 ring-emerald-500/40 bg-emerald-50/40 dark:bg-emerald-950/25 border-emerald-400 dark:border-emerald-500/60"
+                                      : `${colorStyle} bg-white dark:bg-slate-900 border-slate-200/80 dark:border-white/10`
                                   }`}
                                 >
                                   {currentQuestion.questionType !== "wheel_spin" && (
@@ -1895,14 +2137,14 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                       id={`btn-correct-toggle-${oIdx}`}
                                       type="button"
                                       onClick={toggleOptionCorrect}
-                                      className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-xs transition cursor-pointer shrink-0 ${
+                                      className={`w-9 h-9 rounded-xl flex items-center justify-center font-mono font-extrabold text-xs transition-colors cursor-pointer shrink-0 ${
                                         isCorrect
                                           ? "bg-emerald-500 text-white shadow-xs"
-                                          : "bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-600"
+                                          : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
                                       }`}
                                       title={isCorrect ? "Correct antwoord" : "Markeer als correct"}
                                     >
-                                      {isCorrect ? <Check className="w-5 h-5" /> : badgeLetters[oIdx]}
+                                      {isCorrect ? <Check className="w-5 h-5 stroke-[2.5]" /> : badgeLetters[oIdx]}
                                     </button>
                                   )}
 
@@ -1917,7 +2159,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                         ? `Sector ${oIdx + 1} tekst`
                                         : `Antwoord ${badgeLetters[oIdx]}`
                                     }
-                                    className="flex-1 bg-transparent px-3 py-2 text-sm font-semibold text-slate-900 dark:text-white outline-none"
+                                    className="flex-1 bg-transparent px-3 py-2 text-sm font-semibold text-slate-900 dark:text-white outline-none placeholder-slate-400"
                                   />
 
                                   {currentQuestion.options.length > 2 && (
@@ -1925,7 +2167,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                       id={`btn-remove-opt-${oIdx}`}
                                       type="button"
                                       onClick={() => handleRemoveOptionFromQuestion(activeQuestionIdx, oIdx)}
-                                      className="text-slate-300 hover:text-red-500 p-1.5 transition cursor-pointer"
+                                      className="text-slate-300 hover:text-rose-500 p-1.5 transition-colors cursor-pointer"
                                       title="Optie verwijderen"
                                     >
                                       <Trash2 className="w-4 h-4" />
@@ -1939,12 +2181,12 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                       </div>
 
                       {/* Question Navigation Bar */}
-                      <div className="pt-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                      <div className="pt-5 border-t border-slate-100 dark:border-white/10 flex items-center justify-between gap-3">
                         <button
                           id="btn-prev-question"
                           type="button"
                           onClick={() => setActiveQuestionIdx(activeQuestionIdx - 1)}
-                          className="min-h-[44px] flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                          className="min-h-[44px] flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 font-bold text-xs hover:bg-slate-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
                         >
                           <ArrowLeft className="w-3.5 h-3.5" />
                           <span>{activeQuestionIdx === 0 ? "Quiz Details" : "Vorige Vraag"}</span>
@@ -1956,7 +2198,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                               id="btn-next-question"
                               type="button"
                               onClick={() => setActiveQuestionIdx(activeQuestionIdx + 1)}
-                              className="min-h-[44px] flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-xs transition cursor-pointer"
+                              className="min-h-[44px] flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-bold text-xs shadow-sm transition-colors cursor-pointer"
                             >
                               <span>Volgende Vraag</span>
                               <ArrowRight className="w-3.5 h-3.5" />
@@ -1966,7 +2208,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                               id="btn-add-extra-question"
                               type="button"
                               onClick={handleAddQuestion}
-                              className="min-h-[44px] flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-bold text-xs hover:bg-purple-100 transition cursor-pointer"
+                              className="min-h-[44px] flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-bold text-xs hover:bg-indigo-100 dark:hover:bg-indigo-500/25 transition-colors cursor-pointer"
                             >
                               <Plus className="w-3.5 h-3.5" />
                               <span>Extra Vraag Toevoegen</span>
@@ -1984,7 +2226,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                       type="button"
                       disabled={isSaving}
                       onClick={() => handleSaveManualQuiz()}
-                      className="w-full min-h-[52px] bg-purple-600 hover:bg-purple-700 active:scale-[0.99] text-white font-bold text-sm uppercase tracking-wider py-4 px-6 rounded-2xl shadow-md shadow-purple-600/20 disabled:opacity-50 transition cursor-pointer flex items-center justify-center gap-2"
+                      className="btn-shimmer w-full min-h-[54px] bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-600 hover:from-indigo-500 hover:to-violet-500 active:scale-[0.99] text-white font-display font-extrabold text-sm uppercase tracking-wider py-4 px-6 rounded-2xl shadow-lg shadow-indigo-600/25 disabled:opacity-50 transition-transform cursor-pointer flex items-center justify-center gap-2 border border-indigo-400/30"
                     >
                       {isSaving ? (
                         <>

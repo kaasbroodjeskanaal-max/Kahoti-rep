@@ -35,19 +35,24 @@ export default function SnowEffect({ count = 30 }: { count?: number }) {
       <style>{`
         @keyframes snowfall {
           0% {
-            transform: translateY(-20px) rotate(0deg);
+            transform: translate3d(0, -20px, 0) rotate(0deg);
           }
-          100% {
-            transform: translateY(105vh) rotate(360deg);
-          }
-        }
-        @keyframes snowSway {
-          0%, 100% {
-            margin-left: 0px;
+          25% {
+            transform: translate3d(14px, 26dvh, 0) rotate(90deg);
           }
           50% {
-            margin-left: 18px;
+            transform: translate3d(0, 52dvh, 0) rotate(180deg);
           }
+          75% {
+            transform: translate3d(-14px, 78dvh, 0) rotate(270deg);
+          }
+          100% {
+            transform: translate3d(0, 105dvh, 0) rotate(360deg);
+          }
+        }
+        .snowflake-particle {
+          -webkit-backface-visibility: hidden;
+          backface-visibility: hidden;
         }
         @media (prefers-reduced-motion: reduce) {
           .snowflake-particle {
@@ -59,14 +64,14 @@ export default function SnowEffect({ count = 30 }: { count?: number }) {
       {flakes.map((f) => (
         <span
           key={f.id}
-          className="snowflake-particle absolute text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.4)]"
+          className="snowflake-particle absolute text-white"
           style={{
             left: `${f.left}%`,
             top: "-25px",
             fontSize: `${f.size}px`,
             opacity: f.opacity,
-            animation: `snowfall ${f.duration}s linear infinite, snowSway ${f.swayDuration}s ease-in-out infinite`,
-            animationDelay: `${f.delay}s, ${f.delay * 0.5}s`,
+            animation: `snowfall ${f.duration}s linear infinite`,
+            animationDelay: `${f.delay}s`,
           }}
         >
           {f.char}
