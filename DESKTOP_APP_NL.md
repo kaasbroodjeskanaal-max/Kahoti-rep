@@ -22,10 +22,25 @@ Deze map bevat de complete **native Rust desktop-app** voor **macOS, Windows en 
    ```
 3. Na ongeveer 5–10 minuten staan alle kant-en-klare installers voor macOS, Windows en Linux onder **Releases** op je GitHub-pagina!
 
-## Eerste keer openen (zonder betaald certificaat)
-- **macOS:** Klik met rechtermuisknop op *Kahoti.app* → **Open** (eenmalig), of via *Systeeminstellingen → Privacy en beveiliging → Open toch*.
+## Eerste keer openen (zonder betaald Apple-certificaat)
+- **macOS:**
+  - Nieuwe builds zijn volledig **ad-hoc ondertekend** (`signingIdentity: "-"`, `hardenedRuntime: false`). Daardoor krijg je de normale melding **"Apple kan niet controleren of Kahoti vrij is van malware"** (die je wél kunt negeren) in plaats van *"beschadigd"*.
+  - Openen: sleep **Kahoti.app** naar **Programma's**, probeer hem te openen, ga naar **Systeeminstellingen → Privacy en beveiliging** en klik op **Open toch**.
+  - Heb je nog een oudere download waarbij macOS wel *"beschadigd"* zegt? Voer dan eenmalig in Terminal uit:
+    ```bash
+    xattr -cr /Applications/Kahoti.app
+    ```
 - **Windows:** Klik bij SmartScreen op **Meer informatie → Toch uitvoeren**.
 - **Linux:** Maak de `.AppImage` uitvoerbaar (`chmod +x *.AppImage`) en start hem, of installeer de `.deb`.
+
+## Optioneel: macOS-waarschuwing volledig verwijderen (Apple Developer ID)
+Om ook de malware-melding voor iedereen te laten verdwijnen heb je een betaald Apple Developer-account ($99/jaar) nodig. Zet dan `"hardenedRuntime": true` in `src-tauri/tauri.conf.json` en vul deze GitHub **Repository Secrets** in:
+- `APPLE_CERTIFICATE` (base64 van je `.p12` Developer ID Application-certificaat)
+- `APPLE_CERTIFICATE_PASSWORD` (wachtwoord van de `.p12`)
+- `APPLE_SIGNING_IDENTITY` (bijv. `Developer ID Application: Jouw Naam (TEAMID)`)
+- `APPLE_ID` (je Apple ID e-mailadres)
+- `APPLE_PASSWORD` (app-specifiek wachtwoord van Apple)
+- `APPLE_TEAM_ID` (je 10-tekens Apple Team ID)
 
 ## Optioneel: automatische updates activeren
 1. Genereer een gratis Tauri-sleutelpaar: `npx @tauri-apps/cli@2 signer generate -w ~/.tauri/kahoti.key`

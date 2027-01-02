@@ -40,7 +40,12 @@
     ],
     "category": "Game",
     "shortDescription": "Live interactieve quiz app voor spelers en quizmasters",
-    "longDescription": "Kahoti native desktop app in Rust voor macOS, Windows en Linux met live multiplayer, offline recaps, beamer-modus en automatische updates."
+    "longDescription": "Kahoti native desktop app in Rust voor macOS, Windows en Linux met live multiplayer, offline recaps, beamer-modus en automatische updates.",
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false,
+      "minimumSystemVersion": "10.15"
+    }
   },
   "plugins": {
     "deep-link": {

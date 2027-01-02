@@ -69,10 +69,35 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           tagName: v__VERSION__
           releaseName: "Kahoti Desktop v__VERSION__"
-          releaseBody: "Automatische Rust/Tauri v2 build voor macOS (Apple Silicon & Intel), Windows en Linux."
+          releaseBody: |
+            Automatische Rust/Tauri v2 build voor macOS (Apple Silicon & Intel), Windows en Linux.
+
+            **macOS:** De app is volledig ad-hoc ondertekend zodat macOS niet langer "beschadigd" meldt. Bij de melding *"kan niet worden gecontroleerd op malware"*: open **Systeeminstellingen → Privacy en beveiliging** en klik op **Open toch** (of voer `xattr -cr /Applications/Kahoti.app` uit in Terminal).
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+      - name: Verify macOS bundle signature (prevent "app is damaged")
+        if: matrix.platform == 'macos-latest'
+        run: |
+          APP_PATH=$(find src-tauri/target -maxdepth 6 -path "*/release/bundle/macos/*.app" -prune | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::Could not find built .app bundle to verify!"
+            exit 1
+          fi
+          echo "Verifying $APP_PATH"
+          codesign -dv --verbose=4 "$APP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          if codesign -dv "$APP_PATH" 2>&1 | grep -q "linker-signed"; then
+            echo "::error::App bundle still has a partial linker-signed signature!"
+            exit 1
+          fi
