@@ -217,7 +217,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        // Enable tauri_plugin_updater only after adding plugins.updater (endpoints + pubkey) to tauri.conf.json
+        // .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -241,62 +242,67 @@ pub fn run() {
             let focus_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyK);
             let _ = app.global_shortcut().register(focus_shortcut);
 
-            // Build native System Tray menu
-            let open_i = MenuItem::with_id(app, "open", "Open Kahoti", true, None::<&str>)?;
-            let join_i = MenuItem::with_id(app, "join", "Snel meedoen", true, None::<&str>)?;
-            let manage_i = MenuItem::with_id(app, "manage", "Quizzen beheren", true, None::<&str>)?;
-            let tutorial_i = MenuItem::with_id(app, "tutorial", "Uitleg openen", true, None::<&str>)?;
-            let mute_i = MenuItem::with_id(app, "mute", "Geluid aan/uit", true, None::<&str>)?;
-            let settings_i = MenuItem::with_id(app, "settings", "Desktop-instellingen", true, None::<&str>)?;
-            let sep = PredefinedMenuItem::separator(app)?;
-            let quit_i = MenuItem::with_id(app, "quit", "Afsluiten", true, None::<&str>)?;
+            // Build native System Tray menu safely (each separator MUST be a unique NSMenuItem on macOS!)
+            let app_handle = app.handle().clone();
+            let _ = (|| -> Result<(), Box<dyn std::error::Error>> {
+                let open_i = MenuItem::with_id(&app_handle, "open", "Open Kahoti", true, None::<&str>)?;
+                let join_i = MenuItem::with_id(&app_handle, "join", "Snel meedoen", true, None::<&str>)?;
+                let manage_i = MenuItem::with_id(&app_handle, "manage", "Quizzen beheren", true, None::<&str>)?;
+                let tutorial_i = MenuItem::with_id(&app_handle, "tutorial", "Uitleg openen", true, None::<&str>)?;
+                let mute_i = MenuItem::with_id(&app_handle, "mute", "Geluid aan/uit", true, None::<&str>)?;
+                let settings_i = MenuItem::with_id(&app_handle, "settings", "Desktop-instellingen", true, None::<&str>)?;
+                let sep1 = PredefinedMenuItem::separator(&app_handle)?;
+                let sep2 = PredefinedMenuItem::separator(&app_handle)?;
+                let quit_i = MenuItem::with_id(&app_handle, "quit", "Afsluiten", true, None::<&str>)?;
 
-            let menu = Menu::with_items(
-                app,
-                &[&open_i, &sep, &join_i, &manage_i, &tutorial_i, &mute_i, &settings_i, &sep, &quit_i],
-            )?;
+                let menu = Menu::with_items(
+                    &app_handle,
+                    &[&open_i, &sep1, &join_i, &manage_i, &tutorial_i, &mute_i, &settings_i, &sep2, &quit_i],
+                )?;
 
-            if let Some(icon) = app.default_window_icon().cloned() {
-                let _ = TrayIconBuilder::new()
-                    .icon(icon)
-                    .menu(&menu)
-                    .tooltip("Kahoti Desktop")
-                    .on_menu_event(|app, event| match event.id.as_ref() {
-                        "open" => focus_main_window(app),
-                        "join" => {
-                            focus_main_window(app);
-                            let _ = app.emit("desktop-tray-action", "join");
-                        }
-                        "manage" => {
-                            focus_main_window(app);
-                            let _ = app.emit("desktop-tray-action", "manage");
-                        }
-                        "tutorial" => {
-                            focus_main_window(app);
-                            let _ = app.emit("desktop-tray-action", "tutorial");
-                        }
-                        "mute" => {
-                            let _ = app.emit("desktop-tray-action", "mute");
-                        }
-                        "settings" => {
-                            focus_main_window(app);
-                            let _ = app.emit("desktop-tray-action", "settings");
-                        }
-                        "quit" => app.exit(0),
-                        _ => {}
-                    })
-                    .on_tray_icon_event(|tray, event| {
-                        if let TrayIconEvent::Click {
-                            button: MouseButton::Left,
-                            button_state: MouseButtonState::Up,
-                            ..
-                        } = event
-                        {
-                            focus_main_window(tray.app_handle());
-                        }
-                    })
-                    .build(app);
-            }
+                if let Some(icon) = app_handle.default_window_icon().cloned() {
+                    let _ = TrayIconBuilder::new()
+                        .icon(icon)
+                        .menu(&menu)
+                        .tooltip("Kahoti Desktop")
+                        .on_menu_event(|app, event| match event.id.as_ref() {
+                            "open" => focus_main_window(app),
+                            "join" => {
+                                focus_main_window(app);
+                                let _ = app.emit("desktop-tray-action", "join");
+                            }
+                            "manage" => {
+                                focus_main_window(app);
+                                let _ = app.emit("desktop-tray-action", "manage");
+                            }
+                            "tutorial" => {
+                                focus_main_window(app);
+                                let _ = app.emit("desktop-tray-action", "tutorial");
+                            }
+                            "mute" => {
+                                let _ = app.emit("desktop-tray-action", "mute");
+                            }
+                            "settings" => {
+                                focus_main_window(app);
+                                let _ = app.emit("desktop-tray-action", "settings");
+                            }
+                            "quit" => app.exit(0),
+                            _ => {}
+                        })
+                        .on_tray_icon_event(|tray, event| {
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                focus_main_window(tray.app_handle());
+                            }
+                        })
+                        .build(&app_handle);
+                }
+                Ok(())
+            })();
 
             Ok(())
         })
