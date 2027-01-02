@@ -34,7 +34,7 @@ Deze map bevat de complete **native Rust desktop-app** voor **macOS, Windows en 
 - **Linux:** Maak de `.AppImage` uitvoerbaar (`chmod +x *.AppImage`) en start hem, of installeer de `.deb`.
 
 ## Optioneel: macOS-waarschuwing volledig verwijderen (Apple Developer ID)
-Om ook de malware-melding voor iedereen te laten verdwijnen heb je een betaald Apple Developer-account ($99/jaar) nodig. Zet dan `"hardenedRuntime": true` in `src-tauri/tauri.conf.json` en vul deze GitHub **Repository Secrets** in:
+Om ook de malware-melding voor iedereen te laten verdwijnen heb je een betaald Apple Developer-account ($99/jaar) nodig. Zet dan `"hardenedRuntime": true` in `src-tauri/tauri.conf.json`, haal de `#`-commentaarregels bij `APPLE_*` weg in `.github/workflows/release-desktop.yml` (en verwijder de regel `APPLE_SIGNING_IDENTITY: "-"`), en vul deze GitHub **Repository Secrets** in:
 - `APPLE_CERTIFICATE` (base64 van je `.p12` Developer ID Application-certificaat)
 - `APPLE_CERTIFICATE_PASSWORD` (wachtwoord van de `.p12`)
 - `APPLE_SIGNING_IDENTITY` (bijv. `Developer ID Application: Jouw Naam (TEAMID)`)
