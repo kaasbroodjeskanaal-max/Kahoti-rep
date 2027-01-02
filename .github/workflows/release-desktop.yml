@@ -5,28 +5,59 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      target:
+        description: "Welk platform wil je bouwen?"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - macos-arm64
+          - macos-x64
+          - windows
+          - linux
 
 permissions:
   contents: write
 
+concurrency:
+  group: desktop-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - id: set-matrix
+        shell: bash
+        run: |
+          TARGET="${{ inputs.target || 'all' }}"
+          case "$TARGET" in
+            macos-arm64)
+              echo 'matrix={"include":[{"platform":"macos-latest","args":"--target aarch64-apple-darwin","label":"macOS (Apple Silicon)"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            macos-x64)
+              echo 'matrix={"include":[{"platform":"macos-latest","args":"--target x86_64-apple-darwin","label":"macOS (Intel)"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            windows)
+              echo 'matrix={"include":[{"platform":"windows-latest","args":"","label":"Windows (x64)"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            linux)
+              echo 'matrix={"include":[{"platform":"ubuntu-22.04","args":"","label":"Linux (AppImage & deb)"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo 'matrix={"include":[{"platform":"macos-latest","args":"--target aarch64-apple-darwin","label":"macOS (Apple Silicon)"},{"platform":"macos-latest","args":"--target x86_64-apple-darwin","label":"macOS (Intel)"},{"platform":"windows-latest","args":"","label":"Windows (x64)"},{"platform":"ubuntu-22.04","args":"","label":"Linux (AppImage & deb)"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
   build-tauri:
+    needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: macos-latest
-            args: --target aarch64-apple-darwin
-            label: macOS (Apple Silicon)
-          - platform: macos-latest
-            args: --target x86_64-apple-darwin
-            label: macOS (Intel)
-          - platform: windows-latest
-            args: ""
-            label: Windows (x64)
-          - platform: ubuntu-22.04
-            args: ""
-            label: Linux (AppImage & deb)
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
 
     name: Build ${{ matrix.label }}
     runs-on: ${{ matrix.platform }}
