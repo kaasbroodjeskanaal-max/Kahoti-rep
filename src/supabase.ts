@@ -5,10 +5,17 @@ import { createClient } from '@supabase/supabase-js';
 const getObfuscatedUrl = (): string => {
   if (typeof window !== 'undefined') {
     const hn = window.location.hostname;
+    const proto = window.location.protocol;
+    const isTauriDesktop =
+      proto === 'tauri:' ||
+      hn === 'tauri.localhost' ||
+      Boolean((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__);
     // Route HTTP REST and auth requests through our same-origin Express server proxy
-    // only if we are in the development container, shared Cloud Run environment, or localhost.
-    // If deployed elsewhere (e.g. Vercel), connect directly to the Supabase endpoint to prevent 404 errors.
-    const isLocalOrContainer = hn === 'localhost' || hn === '127.0.0.1' || hn.endsWith('.run.app') || hn.includes('gitpod') || hn.includes('github.dev');
+    // only if we are in the development container, shared Cloud Run environment, or localhost browser.
+    // On Tauri desktop apps (no Node proxy) or external deploys (e.g. Vercel), connect directly to Supabase.
+    const isLocalOrContainer =
+      !isTauriDesktop &&
+      (hn === 'localhost' || hn === '127.0.0.1' || hn.endsWith('.run.app') || hn.includes('gitpod') || hn.includes('github.dev'));
     if (isLocalOrContainer) {
       return window.location.origin + '/api/supabase/';
     }

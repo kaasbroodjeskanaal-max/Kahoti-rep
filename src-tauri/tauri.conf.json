@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kahoti",
+  "version": "1.0.0",
+  "identifier": "com.kahoti.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:3000",
+    "beforeBuildCommand": "npx vite build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Kahoti",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 420,
+        "minHeight": 600,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Game",
+    "shortDescription": "Live interactieve quiz app voor spelers en quizmasters",
+    "longDescription": "Kahoti native desktop app in Rust voor macOS, Windows en Linux met live multiplayer, offline recaps, beamer-modus en automatische updates."
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["kahoti"]
+      }
+    }
+  }
+}

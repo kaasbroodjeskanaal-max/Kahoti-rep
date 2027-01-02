@@ -2,13 +2,15 @@ import React, { useState, useEffect, useRef } from "react";
 import { supabase } from "../supabase";
 import { Quiz, GameSession, Player, Question, checkIsCorrect, calculateQuestionPoints, getThemeConfig } from "../types";
 import { Users, Play, Award, ArrowRight, RefreshCw, LogOut, Check, Clock, Sparkles, Trophy, Lock, Unlock, X, Sliders, Download, Flame, Crown, Medal, PartyPopper, BarChart3, Zap, Dices, Snowflake, Sun, Palmtree, Ghost, Music, Gamepad2, ListOrdered, Search, Volume2, VolumeX, QrCode, Maximize2, Minimize2, Copy, Share2 } from "lucide-react";
-import confetti from "canvas-confetti";
+import confetti, { firePixelSalvo } from "../lib/pixelConfetti";
 import { motion, AnimatePresence } from "motion/react";
 import SnowEffect from "./SnowEffect";
 import { parseNicknameAndAvatar, parseQuizTitle, ShapeIcon } from "../avatarUtils";
 import { translations } from "../translations";
 import { sfx } from "../soundManager";
 import { toast } from "./Toast";
+import LeaderboardTop3Pixel from "./LeaderboardTop3Pixel";
+import { exportTextFileNative, isDesktop } from "../lib/desktopBridge";
 
 interface GameHostProps {
   lang?: "nl" | "en";
@@ -217,30 +219,17 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
     }
   }, [session?.status, session?.currentQuestionIndex]);
 
-  // Handle host confetti triggers on stage 5 (winner reveal)
+  // Handle host confetti triggers on stage 5 (winner reveal) — lightweight staggered pixel salvos
   useEffect(() => {
     if (session?.status === "ended" && session?.currentQuestionIndex === 5) {
-      const duration = 6 * 1000;
-      const animationEnd = Date.now() + duration;
-      const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 99999 };
-
-      const randomInRange = (min: number, max: number) => {
-        return Math.random() * (max - min) + min;
+      const winnerColors = ["#fbbf24", "#f59e0b", "#38bdf8", "#ffffff"];
+      firePixelSalvo(winnerColors, 99999);
+      const t1 = window.setTimeout(() => firePixelSalvo(winnerColors, 99999), 700);
+      const t2 = window.setTimeout(() => firePixelSalvo(winnerColors, 99999), 1500);
+      return () => {
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
       };
-
-      const interval = setInterval(() => {
-        const timeLeft = animationEnd - Date.now();
-
-        if (timeLeft <= 0) {
-          return clearInterval(interval);
-        }
-
-        const particleCount = 50 * (timeLeft / duration);
-        confetti({ ...defaults, particleCount, origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 } });
-        confetti({ ...defaults, particleCount, origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 } });
-      }, 250);
-
-      return () => clearInterval(interval);
     }
   }, [session?.status, session?.currentQuestionIndex]);
 
@@ -1031,18 +1020,11 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
       } else if (nextStage === 4) {
         confetti({ particleCount: 130, spread: 75, origin: { x: 0.2, y: 0.65 }, colors: ["#cbd5e1", "#94a3b8", "#f1f5f9"], zIndex: 99999 });
       } else if (nextStage === 5) {
-        // Epic golden victory screen loop
-        const duration = 5 * 1000;
-        const animationEnd = Date.now() + duration;
+        // Crisp staggered golden victory salvos (zero rAF lag!)
         const colors = ["#fbbf24", "#f59e0b", "#ffffff"];
-        const frame = () => {
-          confetti({ particleCount: 5, angle: 60, spread: 55, origin: { x: 0, y: 0.8 }, colors, zIndex: 99999 });
-          confetti({ particleCount: 5, angle: 120, spread: 55, origin: { x: 1, y: 0.8 }, colors, zIndex: 99999 });
-          if (Date.now() < animationEnd) {
-            requestAnimationFrame(frame);
-          }
-        };
-        frame();
+        firePixelSalvo(colors, 99999);
+        window.setTimeout(() => firePixelSalvo(colors, 99999), 650);
+        window.setTimeout(() => firePixelSalvo(colors, 99999), 1350);
       }
     } catch (e) {
       console.warn("Confetti ignored on secondary click", e);
@@ -1058,7 +1040,7 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
     }
   };
 
-  const downloadCSV = () => {
+  const downloadCSV = async () => {
     const csvContent = [
       ["Plaats", "Speler", "Score (punten)", "Streak"].map(header => `"${header.replace(/"/g, '""')}"`).join(";"),
       ...sortedPlayers.map((player, idx) => {
@@ -1072,12 +1054,22 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
       })
     ].join("\r\n");
 
+    const quizTitleClean = (quiz.title || "quiz").replace(/[^a-z0-9]/gi, "_").toLowerCase();
+    const fileName = `eindstand_${quizTitleClean}.csv`;
+
+    if (isDesktop()) {
+      const saved = await exportTextFileNative(fileName, "\uFEFF" + csvContent);
+      if (saved) {
+        toast.success(`Scores opgeslagen als ${fileName}`);
+        return;
+      }
+    }
+
     const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    const quizTitleClean = (quiz.title || "quiz").replace(/[^a-z0-9]/gi, "_").toLowerCase();
-    link.setAttribute("download", `eindstand_${quizTitleClean}.csv`);
+    link.setAttribute("download", fileName);
     link.style.visibility = "hidden";
     document.body.appendChild(link);
     link.click();
@@ -1088,18 +1080,12 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
     if (!sessionId) return;
     setSession((prev) => prev ? { ...prev, currentQuestionIndex: 5 } : null);
     
-    // Epic golden victory screen loop
+    // Crisp staggered golden victory salvos (zero rAF lag!)
     try {
-      const duration = 4 * 1000;
-      const animationEnd = Date.now() + duration;
-      const frame = () => {
-        confetti({ particleCount: 5, angle: 60, spread: 55, origin: { x: 0, y: 0.8 }, colors: ["#fbbf24", "#f59e0b", "#3b82f6"], zIndex: 99999 });
-        confetti({ particleCount: 5, angle: 120, spread: 55, origin: { x: 1, y: 0.8 }, colors: ["#fbbf24", "#f59e0b", "#3b82f6"], zIndex: 99999 });
-        if (Date.now() < animationEnd) {
-          requestAnimationFrame(frame);
-        }
-      };
-      frame();
+      const colors = ["#fbbf24", "#f59e0b", "#3b82f6", "#ffffff"];
+      firePixelSalvo(colors, 99999);
+      window.setTimeout(() => firePixelSalvo(colors, 99999), 650);
+      window.setTimeout(() => firePixelSalvo(colors, 99999), 1350);
     } catch (e) {
       console.warn(e);
     }
@@ -2060,66 +2046,85 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                     <p className="text-slate-400">Score na vraag {session.currentQuestionIndex + 1} / {session.totalQuestions}</p>
                   </div>
 
-                  <div className="bg-slate-950 border border-slate-800 rounded-3xl p-6 md:p-8 max-w-2xl mx-auto space-y-4">
-                    {sortedPlayers.length === 0 ? (
-                      <div className="text-center text-slate-500 py-6 italic">Geen spelergegevens beschikbaar.</div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {sortedPlayers.slice(0, 5).map((player, idx) => {
-                          const { displayName, avatarUrl, isVerified } = parseNicknameAndAvatar(player.nickname || "");
-                          const medalColors = ["bg-amber-400 text-slate-950", "bg-slate-300 text-slate-950", "bg-amber-600 text-white"];
-                          const isTop3 = idx < 3;
+                  <div className="max-w-2xl mx-auto space-y-4">
+                    <LeaderboardTop3Pixel
+                      resetToken={session.currentQuestionIndex}
+                      players={sortedPlayers.slice(0, 3).map((player) => {
+                        const parsed = parseNicknameAndAvatar(player.nickname || "");
+                        return {
+                          id: player.id,
+                          displayName: parsed.displayName,
+                          avatarUrl: parsed.avatarUrl,
+                          isVerified: parsed.isVerified,
+                          score: player.score,
+                          streak: player.streak,
+                        };
+                      })}
+                      lang={lang}
+                      questionNumber={session.currentQuestionIndex + 1}
+                      totalQuestions={session.totalQuestions}
+                    />
 
-                          return (
-                            <motion.div
-                              key={player.id}
-                              initial={{ x: -20, opacity: 0 }}
-                              animate={{ x: 0, opacity: 1 }}
-                              transition={{ delay: idx * 0.1 }}
-                              className="flex items-center justify-between bg-slate-900 border border-slate-800 p-4 rounded-2xl"
-                            >
-                              <div className="flex items-center gap-4 overflow-hidden flex-1 min-w-0">
-                                <span className={`w-8 h-8 rounded-full flex items-center justify-center font-bold shrink-0 ${isTop3 ? medalColors[idx] : "bg-slate-800 text-slate-300"}`}>
-                                  {idx + 1}
-                                </span>
-                                <img src={avatarUrl} alt="avatar" className="w-10 h-10 -ml-2 rounded-full border-2 border-slate-700 bg-slate-800 shrink-0" />
-                                <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                                  <span className="font-extrabold text-lg text-slate-100 truncate">{displayName}</span>
-                                  {isVerified && (
-                                    <span className="inline-flex items-center justify-center bg-blue-500 text-white rounded-full w-4 h-4 text-[10px] font-bold shrink-0 shadow-sm" title="Geverifieerde Speler">
-                                      ✓
+                    <div className="bg-slate-950 border border-slate-800 rounded-3xl p-5 md:p-6 space-y-4">
+                      {sortedPlayers.length > 3 && (
+                        <div className="space-y-2.5">
+                          {sortedPlayers.slice(3, 5).map((player, offset) => {
+                            const idx = offset + 3;
+                            const { displayName, avatarUrl, isVerified } = parseNicknameAndAvatar(player.nickname || "");
+
+                            return (
+                              <motion.div
+                                key={player.id}
+                                initial={{ x: -16, opacity: 0 }}
+                                animate={{ x: 0, opacity: 1 }}
+                                transition={{ delay: 0.15 + offset * 0.08 }}
+                                className="flex items-center justify-between bg-slate-900 border border-slate-800 p-3.5 rounded-2xl"
+                              >
+                                <div className="flex items-center gap-3 overflow-hidden flex-1 min-w-0">
+                                  <span className="w-8 h-8 rounded-full flex items-center justify-center font-bold shrink-0 bg-slate-800 text-slate-300 tabular-nums">
+                                    {idx + 1}
+                                  </span>
+                                  <img src={avatarUrl} alt="avatar" className="w-9 h-9 rounded-full border-2 border-slate-700 bg-slate-800 shrink-0" />
+                                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                    <span className="font-extrabold text-base text-slate-100 truncate">{displayName}</span>
+                                    {isVerified && (
+                                      <span className="inline-flex items-center justify-center bg-blue-500 text-white rounded-full w-4 h-4 text-[10px] font-bold shrink-0 shadow-sm" title="Geverifieerde Speler">
+                                        ✓
+                                      </span>
+                                    )}
+                                  </div>
+                                  {player.streak > 1 && (
+                                    <span className="inline-flex items-center gap-1 bg-orange-600 px-2 py-0.5 rounded text-[10px] font-black uppercase text-white shrink-0">
+                                      <Flame className="w-3 h-3 text-amber-200 inline" /> {player.streak}
                                     </span>
                                   )}
                                 </div>
-                                {player.streak > 1 && (
-                                  <span className="inline-flex items-center gap-1 bg-orange-600 px-2 py-0.5 rounded text-[10px] font-black uppercase text-white animate-pulse shrink-0">
-                                    <Flame className="w-3 h-3 text-amber-200 inline" /> {player.streak} Streak
-                                  </span>
-                                )}
-                              </div>
-                              <span className="font-mono text-xl font-bold text-indigo-400 shrink-0 pl-2">{player.score} pt</span>
-                            </motion.div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    <div className="flex gap-3 pt-6 border-t border-slate-800">
-                      {session.currentQuestionIndex + 1 < session.totalQuestions ? (
-                        <button
-                          onClick={handleNextQuestion}
-                          className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white py-4 rounded-xl font-bold transition cursor-pointer"
-                        >
-                          Volgende Vraag <ArrowRight className="w-5 h-5" />
-                        </button>
-                      ) : (
-                        <button
-                          onClick={handleFinishQuiz}
-                          className="flex-1 flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 py-4 rounded-xl font-extrabold text-lg transition cursor-pointer"
-                        >
-                          <Award className="w-5 h-5" /> Onthul Eindwinnaars!
-                        </button>
+                                <span className="font-mono text-lg font-bold text-indigo-400 shrink-0 pl-2 tabular-nums">
+                                  {player.score.toLocaleString("nl-NL")} pt
+                                </span>
+                              </motion.div>
+                            );
+                          })}
+                        </div>
                       )}
+
+                      <div className={`flex gap-3 ${sortedPlayers.length > 3 ? "pt-4 border-t border-slate-800" : ""}`}>
+                        {session.currentQuestionIndex + 1 < session.totalQuestions ? (
+                          <button
+                            onClick={handleNextQuestion}
+                            className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white py-4 rounded-xl font-bold transition cursor-pointer whitespace-nowrap"
+                          >
+                            Volgende Vraag <ArrowRight className="w-5 h-5" />
+                          </button>
+                        ) : (
+                          <button
+                            onClick={handleFinishQuiz}
+                            className="flex-1 flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 py-4 rounded-xl font-extrabold text-lg transition cursor-pointer whitespace-nowrap"
+                          >
+                            <Award className="w-5 h-5" /> Onthul Eindwinnaars!
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </motion.div>
@@ -2677,8 +2682,165 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                     </div>
                   )}
 
-                  {activeEndTab === "analysis" && (
+                  {activeEndTab === "analysis" && (() => {
+                    const historyValues = (Object.values(quizHistory) as QuestionHistoryRecord[]).filter(
+                      (r) => r && r.totalPlayers > 0
+                    );
+                    const hardestQ = historyValues.length > 0
+                      ? historyValues.reduce((a, b) => (b.percentageCorrect < a.percentageCorrect ? b : a))
+                      : null;
+                    const easiestQ = historyValues.length > 0
+                      ? historyValues.reduce((a, b) => (b.percentageCorrect > a.percentageCorrect ? b : a))
+                      : null;
+                    const avgCorrectPct = historyValues.length > 0
+                      ? Math.round(historyValues.reduce((sum, r) => sum + (r.percentageCorrect || 0), 0) / historyValues.length)
+                      : 0;
+                    const avgScore = sortedPlayers.length > 0
+                      ? Math.round(sortedPlayers.reduce((sum, p) => sum + (Number(p.score) || 0), 0) / sortedPlayers.length)
+                      : 0;
+
+                    // Compute biggest comeback (biggest positive gain in 2nd half vs 1st half points)
+                    const halfIdx = Math.ceil(quiz.questions.length / 2);
+                    const playerGainMap = new Map<string, { nickname: string; firstHalf: number; secondHalf: number; totalCorrect: number }>();
+                    for (const rec of historyValues) {
+                      for (const pa of rec.playerAnswers || []) {
+                        const prev = playerGainMap.get(pa.playerId) || { nickname: pa.nickname, firstHalf: 0, secondHalf: 0, totalCorrect: 0 };
+                        prev.nickname = pa.nickname || prev.nickname;
+                        if (pa.isCorrect) prev.totalCorrect++;
+                        if (rec.questionIndex < halfIdx) prev.firstHalf += pa.pointsEarned || 0;
+                        else prev.secondHalf += pa.pointsEarned || 0;
+                        playerGainMap.set(pa.playerId, prev);
+                      }
+                    }
+                    const comebackCandidate = Array.from(playerGainMap.values())
+                      .filter((p) => p.secondHalf > p.firstHalf)
+                      .sort((a, b) => (b.secondHalf - b.firstHalf) - (a.secondHalf - a.firstHalf))[0] || null;
+                    const topStreakPlayer = sortedPlayers.length > 0
+                      ? sortedPlayers.reduce((a, b) => ((Number(b.streak) || 0) > (Number(a.streak) || 0) ? b : a))
+                      : null;
+
+                    // Aggregate answer color distribution across the whole group
+                    const groupColorDefs = [
+                      { idx: 0, name: "Rood", bar: "bg-red-500", shape: "▲" },
+                      { idx: 1, name: "Blauw", bar: "bg-blue-500", shape: "♦" },
+                      { idx: 2, name: "Geel", bar: "bg-yellow-400", shape: "●" },
+                      { idx: 3, name: "Groen", bar: "bg-green-500", shape: "■" },
+                      { idx: 4, name: "Paars", bar: "bg-purple-500", shape: "★" },
+                      { idx: 5, name: "Oranje", bar: "bg-orange-500", shape: "♣" },
+                    ];
+                    const colorCounts = new Map<number, number>();
+                    let totalGroupAnswers = 0;
+                    for (const rec of historyValues) {
+                      for (const pa of rec.playerAnswers || []) {
+                        if (pa.answeredIndex !== null && pa.answeredIndex >= 0 && pa.answeredIndex < 6) {
+                          colorCounts.set(pa.answeredIndex, (colorCounts.get(pa.answeredIndex) ?? 0) + 1);
+                          totalGroupAnswers++;
+                        }
+                      }
+                    }
+                    const groupColors = groupColorDefs
+                      .map((c) => {
+                        const count = colorCounts.get(c.idx) ?? 0;
+                        const pct = totalGroupAnswers > 0 ? Math.round((count / totalGroupAnswers) * 100) : 0;
+                        return { ...c, count, pct };
+                      })
+                      .filter((c) => c.count > 0)
+                      .sort((a, b) => b.count - a.count);
+
+                    return (
                     <div className="text-left space-y-8 max-w-4xl mx-auto px-4 pb-12 animate-fade-in text-slate-200">
+
+                      {/* Section 1: 8-bit Host Group Summary */}
+                      {historyValues.length > 0 && (
+                        <div className="bg-slate-950 border-[3px] border-amber-300/80 p-5 sm:p-6 space-y-5 pixel-box-gold">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-white/15 pb-3">
+                            <div>
+                              <h2 style={{ fontFamily: "var(--font-pixel)" }} className="text-xs sm:text-sm text-amber-300 uppercase tracking-wider">
+                                ★ Groepssamenvatting ★
+                              </h2>
+                              <p className="text-xs text-slate-400 mt-1">
+                                Alle hoogtepunten van {sortedPlayers.length} spelers over {historyValues.length} vragen
+                              </p>
+                            </div>
+                            <span style={{ fontFamily: "var(--font-pixel)" }} className="px-3 py-1.5 bg-emerald-950 border-2 border-emerald-400 text-emerald-300 text-[10px]">
+                              {avgCorrectPct}% GOED
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            <div className="bg-slate-900 border-2 border-rose-400/70 p-4 space-y-1.5">
+                              <p style={{ fontFamily: "var(--font-pixel)" }} className="text-[7px] text-rose-300 uppercase">Moeilijkste vraag</p>
+                              <p className="text-sm font-bold text-white line-clamp-2">
+                                {hardestQ ? `#${hardestQ.questionIndex + 1} · ${hardestQ.questionText}` : "—"}
+                              </p>
+                              {hardestQ && (
+                                <p className="text-xs font-mono font-bold text-rose-300">{hardestQ.percentageCorrect}% goed ({hardestQ.answeredCorrectCount}/{hardestQ.totalPlayers})</p>
+                              )}
+                            </div>
+
+                            <div className="bg-slate-900 border-2 border-emerald-400/70 p-4 space-y-1.5">
+                              <p style={{ fontFamily: "var(--font-pixel)" }} className="text-[7px] text-emerald-300 uppercase">Makkelijkste vraag</p>
+                              <p className="text-sm font-bold text-white line-clamp-2">
+                                {easiestQ ? `#${easiestQ.questionIndex + 1} · ${easiestQ.questionText}` : "—"}
+                              </p>
+                              {easiestQ && (
+                                <p className="text-xs font-mono font-bold text-emerald-300">{easiestQ.percentageCorrect}% goed ({easiestQ.answeredCorrectCount}/{easiestQ.totalPlayers})</p>
+                              )}
+                            </div>
+
+                            <div className="bg-slate-900 border-2 border-sky-400/70 p-4 space-y-1.5">
+                              <p style={{ fontFamily: "var(--font-pixel)" }} className="text-[7px] text-sky-300 uppercase">Gem. score</p>
+                              <p style={{ fontFamily: "var(--font-pixel)" }} className="text-xl text-white tabular-nums pt-1">
+                                {avgScore.toLocaleString("nl-NL")}
+                              </p>
+                              <p className="text-xs font-mono text-sky-200/80">punten per speler</p>
+                            </div>
+
+                            <div className="bg-slate-900 border-2 border-orange-400/70 p-4 space-y-1.5">
+                              <p style={{ fontFamily: "var(--font-pixel)" }} className="text-[7px] text-orange-300 uppercase">Grootste comeback</p>
+                              <p className="text-sm font-bold text-white truncate">
+                                {comebackCandidate ? parseNicknameAndAvatar(comebackCandidate.nickname).displayName : "Geen comeback"}
+                              </p>
+                              {comebackCandidate && (
+                                <p className="text-xs font-mono font-bold text-orange-300">
+                                  +{(comebackCandidate.secondHalf - comebackCandidate.firstHalf).toLocaleString("nl-NL")} pt extra in 2e helft
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="bg-slate-900 border-2 border-amber-400/70 p-4 space-y-1.5">
+                              <p style={{ fontFamily: "var(--font-pixel)" }} className="text-[7px] text-amber-300 uppercase">Hoogste streak</p>
+                              <p className="text-sm font-bold text-white truncate">
+                                {topStreakPlayer && (Number(topStreakPlayer.streak) || 0) > 0
+                                  ? parseNicknameAndAvatar(topStreakPlayer.nickname).displayName
+                                  : "—"}
+                              </p>
+                              {topStreakPlayer && (Number(topStreakPlayer.streak) || 0) > 0 && (
+                                <p className="text-xs font-mono font-bold text-amber-300">{topStreakPlayer.streak}× op rij goed!</p>
+                              )}
+                            </div>
+
+                            {groupColors.length > 0 && (
+                              <div className="bg-slate-900 border-2 border-fuchsia-400/70 p-4 space-y-2">
+                                <p style={{ fontFamily: "var(--font-pixel)" }} className="text-[7px] text-fuchsia-300 uppercase">Populairste kleur</p>
+                                <div className="space-y-1.5">
+                                  {groupColors.slice(0, 4).map((c) => (
+                                    <div key={c.idx} className="flex items-center gap-2 text-xs font-mono">
+                                      <span className={`w-5 h-5 ${c.bar} border border-slate-950 inline-flex items-center justify-center text-[10px] font-black text-white shrink-0`}>
+                                        {c.shape}
+                                      </span>
+                                      <div className="flex-1 h-2.5 bg-slate-950 border border-white/20">
+                                        <div className={`h-full ${c.bar}`} style={{ width: `${Math.max(8, c.pct)}%` }} />
+                                      </div>
+                                      <span className="text-white/85 tabular-nums w-9 text-right">{c.pct}%</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
 
                       {/* Section 2: Question-by-Question breakdown analysis */}
                       <div className="space-y-6">
@@ -2793,7 +2955,8 @@ export default function GameHost({ lang = "nl", quiz, onExit }: GameHostProps) {
                         })}
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
 
                   <div className="max-w-xl mx-auto pt-4 flex flex-col sm:flex-row gap-4 px-4">
                     <button

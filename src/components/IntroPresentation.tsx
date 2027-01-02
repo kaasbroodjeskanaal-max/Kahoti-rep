@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import confetti from "canvas-confetti";
+import confetti from "../lib/pixelConfetti";
 import {
   ArrowRight,
   Check,

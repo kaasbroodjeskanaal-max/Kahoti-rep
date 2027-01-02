@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from "react";
 import { supabase } from "../supabase";
 import { GameSession, Player, Question, checkIsCorrect, calculateQuestionPoints, getThemeConfig } from "../types";
-import { Check, X, Award, Loader2, Sparkles, LogOut, Clock, Trophy, ChevronUp, ChevronDown, Sliders, GripVertical, Flame, Crown, Medal, Lock, Dices, ListOrdered, Lightbulb, Snowflake, Sun, Palmtree, Ghost, Zap, Gamepad2, Ban, Search, Users, Volume2, VolumeX } from "lucide-react";
+import { Check, X, Award, Loader2, Sparkles, LogOut, Clock, Trophy, ChevronUp, ChevronDown, Sliders, GripVertical, Flame, Crown, Medal, Lock, Dices, ListOrdered, Lightbulb, Snowflake, Sun, Palmtree, Ghost, Zap, Gamepad2, Ban, Search, Users, Volume2, VolumeX, BarChart3 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import SnowEffect from "./SnowEffect";
 import { parseNicknameAndAvatar, ShapeIcon, parseQuizTitle } from "../avatarUtils";
-import confetti from "canvas-confetti";
+import confetti from "../lib/pixelConfetti";
 import { LuckyWheel } from "./LuckyWheel";
 import { translations } from "../translations";
 import { sfx } from "../soundManager";
@@ -13,6 +13,10 @@ import { toast } from "./Toast";
 import LobbyWaitingStage from "./LobbyWaitingStage";
 import ErrorScreen from "./ErrorScreen";
 import JoinCinematic from "./JoinCinematic";
+import LeaderboardTop3Pixel from "./LeaderboardTop3Pixel";
+import TrophyAwardCinematic from "./TrophyAwardCinematic";
+import QuizRecapCinematic from "./QuizRecapCinematic";
+import { loadRecap, saveRecapQuestion, saveRecapFinalMeta, QuizRecapData } from "../recapStorage";
 
 interface GamePlayerProps {
   lang?: "nl" | "en";
@@ -62,6 +66,10 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit, o
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [showGameStartCinematic, setShowGameStartCinematic] = useState(false);
   const [showGameEndCinematic, setShowGameEndCinematic] = useState(false);
+  const [showTrophyCeremony, setShowTrophyCeremony] = useState(false);
+  const [showRecap, setShowRecap] = useState(false);
+  const [recapData, setRecapData] = useState<QuizRecapData | null>(null);
+  const trophyCeremonyPlayedRef = React.useRef<boolean>(false);
   const prevSessionStatusRef = React.useRef<string | null>(null);
   const [puzzleItems, setPuzzleItems] = useState<{ originalIndex: number; text: string }[]>([]);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
@@ -225,7 +233,7 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit, o
   }, [session?.status, session?.currentQuestionIndex, activeQuestion?.timeLimit]);
 
   useEffect(() => {
-    if (session?.status === "ended" && sessionId && playerUid) {
+    if ((session?.status === "ended" || session?.status === "leaderboard") && sessionId && playerUid) {
       const fetchScoresAndRanking = async () => {
         try {
           const { data, error } = await supabase
@@ -255,47 +263,57 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit, o
     }
   }, [session?.status, sessionId, playerUid, session?.currentQuestionIndex]);
 
-  // Trigger local device confetti matching each progressive reveal stage
+  // Trigger the epic Trophy Award cinematic once when this player's rank is revealed
   useEffect(() => {
-    if (session?.status === "ended" && playerRank !== null) {
-      const revealStage = session?.currentQuestionIndex ?? 0;
-      
-      // Stage 1: 5th place revealed
-      if (revealStage === 1 && playerRank === 5) {
-        confetti({ particleCount: 60, spread: 50, colors: ["#10b981", "#3b82f6"], origin: { y: 0.65 }, zIndex: 99999 });
-      }
-      // Stage 2: 4th place revealed
-      if (revealStage === 2 && playerRank === 4) {
-        confetti({ particleCount: 65, spread: 55, colors: ["#6366f1", "#ec4899"], origin: { y: 0.65 }, zIndex: 99999 });
-      }
-      // Stage 3: 3rd place revealed
-      if (revealStage === 3 && playerRank === 3) {
-        confetti({ particleCount: 100, spread: 65, colors: ["#d97706", "#f59e0b", "#ffffff"], origin: { y: 0.6 }, zIndex: 99999 });
-      }
-      // Stage 4: 2nd place revealed
-      if (revealStage === 4 && playerRank === 2) {
-        confetti({ particleCount: 120, spread: 75, colors: ["#cbd5e1", "#94a3b8", "#f1f5f9"], origin: { y: 0.6 }, zIndex: 99999 });
-      }
-      // Stage 5: 1st place revealed
-      if (revealStage === 5) {
-        if (playerRank === 1) {
-          // Epic winner cascade
-          const end = Date.now() + 3 * 1000;
-          const colors = ["#fbbf24", "#f59e0b", "#6366f1", "#ec4899"];
-          (function frame() {
-            confetti({ particleCount: 6, angle: 60, spread: 55, origin: { x: 0 }, colors, zIndex: 99999 });
-            confetti({ particleCount: 6, angle: 120, spread: 55, origin: { x: 1 }, colors, zIndex: 99999 });
-            if (Date.now() < end) {
-              requestAnimationFrame(frame);
-            }
-          }());
-        } else {
-          // Normal celebration for other players
-          confetti({ particleCount: 40, spread: 60, colors: ["#a78bfa", "#f472b6"], origin: { y: 0.75 }, zIndex: 99999 });
-        }
-      }
+    if (session?.status !== "ended") {
+      trophyCeremonyPlayedRef.current = false;
+      setShowTrophyCeremony(false);
+      return;
     }
-  }, [session?.status, playerRank, session?.currentQuestionIndex]);
+
+    if (
+      trophyCeremonyPlayedRef.current ||
+      showGameEndCinematic ||
+      !self ||
+      playerRank === null
+    ) {
+      return;
+    }
+
+    const revealStage = session?.currentQuestionIndex ?? 0;
+    const isRevealed =
+      (playerRank === 5 && revealStage >= 1) ||
+      (playerRank === 4 && revealStage >= 2) ||
+      (playerRank === 3 && revealStage >= 3) ||
+      (playerRank === 2 && revealStage >= 4) ||
+      (playerRank === 1 && revealStage >= 5) ||
+      (playerRank > 5 && revealStage >= 5);
+
+    if (isRevealed) {
+      trophyCeremonyPlayedRef.current = true;
+      setShowTrophyCeremony(true);
+    }
+  }, [session?.status, session?.currentQuestionIndex, playerRank, self, showGameEndCinematic]);
+
+  // Persist final rank, score & total players into local recap history once ended
+  useEffect(() => {
+    if (session?.status !== "ended" || !playerUid || !self || playerRank === null) return;
+    const cleanTitle = session.quizTitle ? parseQuizTitle(session.quizTitle).cleanTitle : "Quiz";
+    const parsedSelf = parseNicknameAndAvatar(self.nickname || nickname);
+    const updated = saveRecapFinalMeta(sessionId, playerUid, {
+      quizTitle: cleanTitle,
+      playerName: parsedSelf.displayName,
+      playerAvatarUrl: parsedSelf.avatarUrl,
+      isVerified: parsedSelf.isVerified,
+      totalQuestions: session.totalQuestions || questions.length,
+      finalScore: self.score,
+      finalRank: playerRank,
+      totalPlayers: allPlayersSorted.length,
+    });
+    if (updated) {
+      setRecapData(updated);
+    }
+  }, [session?.status, session?.quizTitle, session?.totalQuestions, sessionId, playerUid, self?.score, self?.nickname, nickname, playerRank, allPlayersSorted.length, questions.length]);
 
   // Get active user ID securely using Supabase auth with dynamic local storage fallback
   useEffect(() => {
@@ -690,28 +708,62 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit, o
     }
   }, [session?.status, session?.currentQuestionIndex]);
 
-  // Subtle acoustic cue when seeing active results (correct or incorrect)
+  // Subtle acoustic cue & local recap finalization when seeing active results (correct or incorrect)
   useEffect(() => {
     if (!session || !self || !activeQuestion) return;
 
     if (session.status === "show_answer") {
-      if (activeQuestion.questionType === "wheel_spin") {
-        const delta = getPointsEarnedForThisQuestion();
-        if (delta >= 0) {
-          sfx.playCorrect();
-        } else {
-          sfx.playIncorrect();
-        }
+      const isWheelQ = activeQuestion.questionType === "wheel_spin";
+      const delta = getPointsEarnedForThisQuestion();
+      const answered = self.currentAnswerIndex !== null && self.currentAnswerIndex !== undefined && self.currentAnswerIndex >= 0;
+      const isCorrect = isWheelQ ? delta >= 0 : checkIsCorrect(self.currentAnswerIndex, activeQuestion);
+
+      if (isCorrect) {
+        sfx.playCorrect();
       } else {
-        const isCorrect = checkIsCorrect(self.currentAnswerIndex, activeQuestion);
-        if (isCorrect) {
-          sfx.playCorrect();
-        } else {
-          sfx.playIncorrect();
-        }
+        sfx.playIncorrect();
+      }
+
+      if (playerUid) {
+        const cleanTitle = session.quizTitle ? parseQuizTitle(session.quizTitle).cleanTitle : "Quiz";
+        const updated = saveRecapQuestion(
+          sessionId,
+          playerUid,
+          {
+            quizTitle: cleanTitle,
+            playerName: displayName,
+            playerAvatarUrl: avatarUrl,
+            isVerified,
+            totalQuestions: session.totalQuestions || questions.length,
+          },
+          {
+            questionIndex: currentQuestionIdx,
+            questionText: activeQuestion.text || "",
+            questionType: activeQuestion.questionType || "multiple_choice",
+            answered,
+            isCorrect: answered && isCorrect && !isCheatingBlocked,
+            isWheel: isWheelQ,
+            pointsDelta: delta,
+            reactionMs:
+              !isWheelQ && answered && typeof self.currentAnswerTime === "number" && self.currentAnswerTime > 0
+                ? self.currentAnswerTime
+                : undefined,
+            timeLimitSec: activeQuestion.timeLimit ?? session.questionDuration ?? 20,
+            streakAfter: self.streak ?? 0,
+            cheatedBlocked: isCheatingBlocked,
+          }
+        );
+        if (updated) setRecapData(updated);
       }
     }
   }, [session?.status, session?.currentQuestionIndex]);
+
+  // Restore any locally stored recap stats when playerUid/sessionId are ready
+  useEffect(() => {
+    if (sessionId && playerUid) {
+      setRecapData(loadRecap(sessionId, playerUid));
+    }
+  }, [sessionId, playerUid]);
 
   // Keep track of the last seen question index so we only reset answer state on real transitions
   const lastQuestionIdxRef = React.useRef<number | null>(null);
@@ -896,7 +948,52 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit, o
 
     try {
       const startTimeStamp = localQuestionStartRef.current ?? (session.questionStartTime ? new Date(session.questionStartTime).getTime() : Date.now());
-      const reactionDelay = Date.now() - startTimeStamp;
+      const reactionDelay = Math.max(0, Date.now() - startTimeStamp);
+
+      // Save chosen color buttons & reaction time locally for the end-of-quiz Recap
+      if (activeQuestion) {
+        const qType = activeQuestion.questionType || "multiple_choice";
+        const isChoiceQ = qType !== "slider" && qType !== "puzzle" && qType !== "wheel_spin";
+        const isMulti = Boolean(activeQuestion.correctOptionIndices && activeQuestion.correctOptionIndices.length > 1);
+        let colorIndices: number[] = [];
+        if (isChoiceQ) {
+          if (isMulti) {
+            const count = Math.min(6, activeQuestion.options?.length ?? 6);
+            for (let i = 0; i < count; i++) {
+              if ((answerValue & (1 << i)) !== 0) {
+                colorIndices.push(i);
+              }
+            }
+          } else if (answerValue >= 0 && answerValue < 6) {
+            colorIndices = [answerValue];
+          }
+        }
+
+        const cleanTitle = session.quizTitle ? parseQuizTitle(session.quizTitle).cleanTitle : "Quiz";
+        const updated = saveRecapQuestion(
+          sessionId,
+          playerUid,
+          {
+            quizTitle: cleanTitle,
+            playerName: displayName,
+            playerAvatarUrl: avatarUrl,
+            isVerified,
+            totalQuestions: session.totalQuestions || questions.length,
+          },
+          {
+            questionIndex: currentQuestionIdx,
+            questionText: activeQuestion.text || "",
+            questionType: qType,
+            answered: true,
+            isWheel: qType === "wheel_spin",
+            reactionMs: qType === "wheel_spin" ? null : reactionDelay,
+            timeLimitSec: activeQuestion.timeLimit ?? session.questionDuration ?? 20,
+            colorIndices,
+            answerValue,
+          }
+        );
+        if (updated) setRecapData(updated);
+      }
 
       setHasAnswered(true);
 
@@ -1190,6 +1287,35 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit, o
           isVerified={isVerified}
           score={self?.score}
           onComplete={() => setShowGameEndCinematic(false)}
+        />
+      )}
+
+      {showTrophyCeremony && self && playerRank !== null && (
+        <TrophyAwardCinematic
+          rank={playerRank}
+          totalPlayers={Math.max(allPlayersSorted.length, playerRank)}
+          playerName={displayName}
+          playerAvatarUrl={avatarUrl}
+          isVerified={isVerified}
+          score={self.score}
+          lang={lang}
+          onClose={() => setShowTrophyCeremony(false)}
+        />
+      )}
+
+      {showRecap && self && (
+        <QuizRecapCinematic
+          recap={recapData ?? loadRecap(sessionId, playerUid)}
+          quizTitle={session?.quizTitle ? parseQuizTitle(session.quizTitle).cleanTitle : "Quiz"}
+          playerName={displayName}
+          playerAvatarUrl={avatarUrl}
+          isVerified={isVerified}
+          totalQuestions={session?.totalQuestions || questions.length}
+          finalScore={self.score}
+          finalRank={playerRank}
+          totalPlayers={allPlayersSorted.length}
+          lang={lang}
+          onClose={() => setShowRecap(false)}
         />
       )}
 
@@ -2014,32 +2140,44 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit, o
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              className="flex-1 flex flex-col items-center justify-center text-center space-y-5 max-w-md mx-auto py-8"
+              className="flex-1 flex flex-col justify-center space-y-4 max-w-md w-full mx-auto py-4 px-1"
             >
-              <div className="relative flex items-center justify-center">
-                <span aria-hidden="true" className="animate-error-radar absolute w-24 h-24 rounded-full border border-indigo-400/40" />
-                <div className="w-16 h-16 bg-gradient-to-tr from-indigo-600 to-violet-500 border border-white/20 rounded-2xl flex items-center justify-center text-white shadow-xl shadow-indigo-600/25">
-                  <Award className="w-8 h-8" />
+              <LeaderboardTop3Pixel
+                resetToken={session.currentQuestionIndex}
+                players={allPlayersSorted.slice(0, 3).map((player) => {
+                  const parsed = parseNicknameAndAvatar(player.nickname || "");
+                  return {
+                    id: player.id,
+                    displayName: parsed.displayName,
+                    avatarUrl: parsed.avatarUrl,
+                    isVerified: parsed.isVerified,
+                    score: player.score,
+                  };
+                })}
+                lang={lang}
+                compact
+                soundEnabled={false}
+                questionNumber={session.currentQuestionIndex + 1}
+                totalQuestions={session.totalQuestions}
+                highlightPlayerId={self.id}
+              />
+
+              <div className="flex items-center justify-between gap-3 bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3">
+                <div className="text-left min-w-0">
+                  <p className="text-indigo-400 font-mono text-[10px] font-bold tracking-[0.18em] uppercase">
+                    {lang === "nl"
+                      ? playerRank !== null ? `Jouw plek: #${playerRank}` : "Jouw score"
+                      : playerRank !== null ? `Your rank: #${playerRank}` : "Your score"}
+                  </p>
+                  <p className="text-2xl font-display font-extrabold tracking-tight tabular-nums text-white leading-tight">
+                    {self.score.toLocaleString("nl-NL")} pt
+                  </p>
                 </div>
-              </div>
 
-              <div className="space-y-1.5">
-                <p className="text-indigo-400 font-mono text-xs font-bold tracking-[0.2em] uppercase">
-                  {lang === "nl" ? "Tussenstand" : "Standings"}
-                </p>
-                <h2 className={`text-3xl font-display font-extrabold tracking-tight tabular-nums ${textTitleClass}`}>
-                  {self.score.toLocaleString("nl-NL")} pt
-                </h2>
-                <p className={`text-sm max-w-xs mx-auto ${textMutedClass}`}>
-                  {lang === "nl"
-                    ? "De host toont nu de top 5 op het grote scherm. Maak je klaar voor de volgende ronde!"
-                    : "The host is showing the top 5 on the big screen. Get ready for the next round!"}
-                </p>
-              </div>
-
-              <div className="inline-flex items-center gap-2 bg-indigo-500/15 text-indigo-300 px-4 py-2 text-xs rounded-full border border-indigo-400/30 font-bold font-mono">
-                <Flame className="w-4 h-4 text-orange-400" />
-                <span>{lang === "nl" ? `Huidige streak: ${self.streak}` : `Current streak: ${self.streak}`}</span>
+                <div className="inline-flex items-center gap-1.5 bg-indigo-500/15 text-indigo-300 px-3 py-1.5 text-xs rounded-full border border-indigo-400/30 font-bold font-mono shrink-0">
+                  <Flame className="w-3.5 h-3.5 text-orange-400" />
+                  <span>{self.streak}</span>
+                </div>
               </div>
             </motion.div>
           )}
@@ -2113,7 +2251,7 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit, o
                           <Award className="w-6 h-6 text-indigo-300" />
                         </div>
                       )}
-                      <div className="text-left min-w-0">
+                      <div className="text-left min-w-0 flex-1">
                         <p className="font-extrabold text-white text-sm truncate">
                           {playerRank === 3
                             ? `Gefeliciteerd ${displayName}! Je staat op Brons!`
@@ -2131,6 +2269,14 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit, o
                             : "Blijf kijken hoe de rest van het podium opengaat..."}
                         </p>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowTrophyCeremony(true)}
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-[11px] font-bold text-white cursor-pointer transition-colors"
+                      >
+                        <Trophy className="w-3.5 h-3.5 text-amber-300" />
+                        <span>Trofee</span>
+                      </button>
                     </motion.div>
                   )}
 
@@ -2342,6 +2488,45 @@ export default function GamePlayer({ lang = "nl", sessionId, nickname, onExit, o
                     </p>
                   </div>
                 )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {playerRank !== null && (
+                    <button
+                      type="button"
+                      onClick={() => setShowTrophyCeremony(true)}
+                      className={`w-full py-3 px-4 rounded-2xl border font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.98] shadow-md ${
+                        playerRank === 1
+                          ? "bg-amber-400 hover:bg-amber-300 border-amber-200 text-slate-950"
+                          : playerRank === 2
+                          ? "bg-slate-200 hover:bg-white border-white text-slate-950"
+                          : playerRank === 3
+                          ? "bg-amber-600 hover:bg-amber-500 border-amber-300 text-white"
+                          : "bg-indigo-600 hover:bg-indigo-500 border-indigo-400/60 text-white"
+                      }`}
+                    >
+                      <Trophy className="w-4 h-4 shrink-0" />
+                      <span className="truncate">
+                        {lang === "nl" ? "Bekijk mijn trofee" : "View my trophy"}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecapData(loadRecap(sessionId, playerUid));
+                      setShowRecap(true);
+                    }}
+                    className={`w-full py-3 px-4 rounded-2xl border border-emerald-300/60 bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.98] shadow-md ${
+                      playerRank === null ? "sm:col-span-2" : ""
+                    }`}
+                  >
+                    <BarChart3 className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      {lang === "nl" ? "Mijn Quiz Recap" : "My Quiz Recap"}
+                    </span>
+                  </button>
+                </div>
 
                 {/* Tab Navigation for Player */}
                 <div className="flex p-1 rounded-2xl bg-slate-900/90 border border-white/10 max-w-xs mx-auto w-full gap-1">

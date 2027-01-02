@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { supabase } from "../supabase";
-import { ArrowLeft, Loader2, Play, RefreshCw, Sparkles, Sliders, Palette, Dices, ClipboardPaste, Settings2, Shuffle, Check, Gamepad2, Delete, X } from "lucide-react";
+import { ArrowLeft, HelpCircle, Loader2, Play, RefreshCw, Sparkles, Sliders, Palette, Dices, ClipboardPaste, Settings2, Shuffle, Check, Gamepad2, Delete, X } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import confetti from "canvas-confetti";
+import confetti from "../lib/pixelConfetti";
 import {
   AVATAR_BASES,
   AVATAR_HATS,
@@ -25,6 +25,7 @@ import { sfx } from "../soundManager";
 import ErrorScreen, { ErrorScreenVariant } from "./ErrorScreen";
 import JoinCinematic from "./JoinCinematic";
 import KahotiLogo from "./KahotiLogo";
+import SeniorTutorial from "./SeniorTutorial";
 
 
 // Fun Dutch character personality tags to make customization incredibly delightful!
@@ -130,6 +131,7 @@ export default function QuizJoin({ lang = "nl", initialCode = "", onJoined, onBa
   const [code, setCode] = useState(initialCode);
   const [nickname, setNickname] = useState("");
   const [step, setStep] = useState<"code" | "nickname">("code");
+  const [showTutorial, setShowTutorial] = useState(false);
 
 
   const [error, setError] = useState("");
@@ -625,19 +627,19 @@ export default function QuizJoin({ lang = "nl", initialCode = "", onJoined, onBa
   }
 
   return (
-    <div className="w-full max-w-md mx-auto px-6 py-10 flex flex-col items-center justify-center min-h-[75vh] relative z-10 w-full animate-fade-in">
+    <div className="w-full max-w-md mx-auto px-5 sm:px-6 pt-8 pb-24 sm:py-10 flex flex-col items-center justify-start sm:justify-center min-h-[100dvh] relative z-10 animate-fade-in">
       {/* Brand Logo */}
-      <div className="relative mb-6 flex justify-center">
+      <div className="relative mb-5 sm:mb-6 flex justify-center shrink-0">
         <div className="hero-glow-indigo absolute -inset-8 rounded-full pointer-events-none" />
         <KahotiLogo size="lg" theme="auto" stacked suffix="Play" className="relative" />
       </div>
 
-      <div className="w-full bg-white dark:bg-slate-900 rounded-[2rem] p-6 sm:p-7 shadow-xl shadow-indigo-950/10 dark:shadow-indigo-950/30 border border-slate-200 dark:border-slate-800 relative overflow-hidden">
+      <div className="w-full bg-white dark:bg-slate-900 rounded-[2rem] p-6 sm:p-7 shadow-xl shadow-indigo-950/10 dark:shadow-indigo-950/30 border border-slate-200 dark:border-slate-800 relative overflow-x-clip">
         {/* Top gradient indicator bar */}
-        <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-indigo-600 via-violet-500 to-sky-500" />
+        <div className="absolute top-0 left-0 right-0 h-1.5 rounded-t-[2rem] bg-gradient-to-r from-indigo-600 via-violet-500 to-sky-500" />
 
         {/* Clean Step Indicator */}
-        <div className="flex items-center justify-center gap-3 text-xs font-medium mb-5 pt-1">
+        <div className="flex items-center justify-center gap-3 text-xs font-medium mb-4 pt-1">
           <span className={`font-semibold transition-colors ${step === "code" ? "text-indigo-600 dark:text-indigo-400" : "text-emerald-600 dark:text-emerald-400"}`}>
             {step === "code" ? "01." : "✓"} {lang === "nl" ? "Spelcode" : "Game PIN"}
           </span>
@@ -646,6 +648,24 @@ export default function QuizJoin({ lang = "nl", initialCode = "", onJoined, onBa
             02. {lang === "nl" ? "Karakter" : "Profile"}
           </span>
         </div>
+
+        <div className="flex justify-center mb-4">
+          <button
+            type="button"
+            onClick={() => setShowTutorial(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-full bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-300 dark:border-emerald-700/70 text-emerald-800 dark:text-emerald-200 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap transition-colors"
+          >
+            <HelpCircle className="w-4 h-4 shrink-0" />
+            <span>{lang === "nl" ? "Hulp nodig? Bekijk de uitleg" : "Need help? View guide"}</span>
+          </button>
+        </div>
+
+        {showTutorial && (
+          <SeniorTutorial
+            lang={lang}
+            onClose={() => setShowTutorial(false)}
+          />
+        )}
 
         <AnimatePresence mode="wait">
         {step === "code" ? (
@@ -692,7 +712,7 @@ export default function QuizJoin({ lang = "nl", initialCode = "", onJoined, onBa
                 }}
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20 text-[16px]"
                 disabled={isLoading}
-                autoFocus
+                autoFocus={typeof window !== "undefined" && window.matchMedia?.("(pointer: fine)").matches}
                 aria-label={lang === "nl" ? "Voer de 6-cijferige pincode in" : "Enter 6-digit PIN"}
               />
 

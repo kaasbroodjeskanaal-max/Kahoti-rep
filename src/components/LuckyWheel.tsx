@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
-import confetti from "canvas-confetti";
+import confetti from "../lib/pixelConfetti";
 import { FastForward, Play, Sparkles, Trophy, Skull } from "lucide-react";
 import { sfx } from "../soundManager";
 
@@ -531,28 +531,46 @@ export const LuckyWheel: React.FC<LuckyWheelProps> = ({
 
   return (
     <div className="flex flex-col items-center space-y-5 w-full max-w-sm mx-auto">
-      {/* Standby Pixel Arcade Preview Wheel */}
+      {/* Standby Pixel Arcade Preview Wheel (directly clickable/tappable) */}
       <div className="relative select-none pt-3">
         {/* Pixel top needle */}
         <div className="absolute -top-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
           <PixelNeedle kicked={false} size="sm" />
         </div>
 
-        {/* Pixel arcade CRT monitor frame */}
-        <div className="relative p-3 bg-slate-950 pixel-frame">
+        {/* Clickable Pixel arcade CRT monitor frame */}
+        <button
+          type="button"
+          onClick={handleSpin}
+          disabled={disabled || hasSpun}
+          aria-label={lang === "nl" ? "Tik op het rad om te draaien" : "Tap the wheel to spin"}
+          className={`relative p-3 bg-slate-950 pixel-frame block transition-transform duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300 ${
+            !disabled && !hasSpun
+              ? "cursor-pointer hover:scale-[1.02] active:scale-[0.96]"
+              : "cursor-default"
+          }`}
+        >
           <div className="absolute inset-0 pixel-scanlines pointer-events-none z-10 opacity-60" />
           <canvas
             ref={previewCanvasRef}
             width={WHEEL_SIZE}
             height={WHEEL_SIZE}
-            className="w-56 h-56 sm:w-64 sm:h-64 pixelated block"
+            className="w-56 h-56 sm:w-64 sm:h-64 pixelated block pointer-events-none"
           />
+          {!disabled && !hasSpun && (
+            <span
+              style={{ fontFamily: "var(--font-pixel)" }}
+              className="absolute left-1/2 bottom-2.5 -translate-x-1/2 z-20 px-2 py-1 bg-slate-950/90 border border-amber-400/80 text-amber-300 text-[8px] uppercase tracking-wider whitespace-nowrap pointer-events-none animate-pixel-blink"
+            >
+              {lang === "nl" ? "TIK OP HET RAD" : "TAP WHEEL"}
+            </span>
+          )}
           {/* Corner pixel screws */}
-          <span className="absolute top-1.5 left-1.5 w-2 h-2 bg-amber-400" />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-amber-400" />
-          <span className="absolute bottom-1.5 left-1.5 w-2 h-2 bg-amber-400" />
-          <span className="absolute bottom-1.5 right-1.5 w-2 h-2 bg-amber-400" />
-        </div>
+          <span className="absolute top-1.5 left-1.5 w-2 h-2 bg-amber-400 pointer-events-none" />
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-amber-400 pointer-events-none" />
+          <span className="absolute bottom-1.5 left-1.5 w-2 h-2 bg-amber-400 pointer-events-none" />
+          <span className="absolute bottom-1.5 right-1.5 w-2 h-2 bg-amber-400 pointer-events-none" />
+        </button>
       </div>
 
       {/* Compact color legend so players can read long options clearly */}

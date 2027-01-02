@@ -3,6 +3,7 @@
  * Uploads images and returns the direct image URL.
  * Supports server-side uploads to /uploads/ with automatic fallback.
  */
+import { isDesktop } from "./lib/desktopBridge";
 
 /**
  * Converts a File or Blob into base64 data URL
@@ -97,6 +98,11 @@ export async function uploadImageToImgbb(file: File): Promise<string> {
   const fileName = file.name ? file.name.replace(/\.[^/.]+$/, "") : "uploaded_image";
   const optimizedDataUrl = await compressImage(file);
   const base64Payload = optimizedDataUrl || (await fileToBase64(file));
+
+  // On desktop (Tauri v2) there is no local Express /api/upload-image route
+  if (isDesktop() && base64Payload) {
+    return base64Payload;
+  }
 
   // Step 1: Attempt primary server route (/api/upload-image)
   try {

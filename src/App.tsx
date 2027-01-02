@@ -8,6 +8,19 @@ import IntroPresentation from "./components/IntroPresentation";
 import KahotiV2Cinematic from "./components/KahotiV2Cinematic";
 import KahotiLogo from "./components/KahotiLogo";
 import ErrorScreen from "./components/ErrorScreen";
+import SeniorTutorial from "./components/SeniorTutorial";
+import LandingGuideSection from "./components/LandingGuideSection";
+import RecapHistoryModal from "./components/RecapHistoryModal";
+import DesktopControlModal from "./components/DesktopControlModal";
+import { hydrateRecapsFromVault, listSavedRecaps } from "./recapStorage";
+import {
+  checkDesktopUpdate,
+  extractPinFromDeepLink,
+  isDesktop,
+  listenDesktopEvent,
+  sendNativeNotification,
+  toggleDesktopFullscreen,
+} from "./lib/desktopBridge";
 import { Quiz } from "./types";
 import {
   Award,
@@ -15,6 +28,9 @@ import {
   Database,
   Diamond,
   Gamepad2,
+  HelpCircle,
+  History,
+  Monitor,
   Moon,
   Play,
   ShieldAlert,
@@ -102,6 +118,11 @@ function AppContent() {
   });
 
   const [activeModal, setActiveModal] = useState<"rules" | "privacy" | "terms" | null>(null);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [showRecapHistory, setShowRecapHistory] = useState(false);
+  const [showDesktopModal, setShowDesktopModal] = useState(false);
+  const [desktopMode] = useState<boolean>(() => isDesktop());
+  const [savedRecapCount, setSavedRecapCount] = useState<number>(() => listSavedRecaps().length);
 
   // URL PIN / Code detection for direct quick join links
   const [initialPin, setInitialPin] = useState<string>("");
@@ -145,6 +166,87 @@ function AppContent() {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
     };
+  }, []);
+
+  // Desktop-only (Tauri v2): hydrate offline recap vault, deep-links, tray actions & update check
+  useEffect(() => {
+    if (!desktopMode) return;
+
+    void hydrateRecapsFromVault().then((restored) => {
+      if (restored > 0) {
+        setSavedRecapCount(listSavedRecaps().length);
+      }
+    });
+
+    void checkDesktopUpdate().then((res) => {
+      if (res.available && res.version) {
+        void sendNativeNotification(
+          "Kahoti Desktop update",
+          lang === "nl"
+            ? `Versie v${res.version} is beschikbaar op GitHub!`
+            : `Version v${res.version} is available on GitHub!`
+        );
+      }
+    });
+
+    let unlistenDeepLink = () => {};
+    let unlistenTray = () => {};
+
+    void listenDesktopEvent<string>("desktop-deep-link", (rawUrl) => {
+      const pin = extractPinFromDeepLink(String(rawUrl || ""));
+      if (pin) {
+        setShowV2Intro(false);
+        setInitialPin(pin);
+        setMode("join");
+      }
+    }).then((fn) => {
+      unlistenDeepLink = fn;
+    });
+
+    void listenDesktopEvent<string>("desktop-tray-action", (action) => {
+      if (action === "join") {
+        setShowV2Intro(false);
+        setMode("join");
+      } else if (action === "manage") {
+        setShowV2Intro(false);
+        setMode("manage");
+      } else if (action === "tutorial") {
+        setShowTutorial(true);
+      } else if (action === "settings") {
+        setShowDesktopModal(true);
+      } else if (action === "mute") {
+        const next = !sfx.isEnabled();
+        sfx.setEnabled(next);
+        setSfxEnabled(next);
+      }
+    }).then((fn) => {
+      unlistenTray = fn;
+    });
+
+    return () => {
+      unlistenDeepLink();
+      unlistenTray();
+    };
+  }, [desktopMode, lang]);
+
+  // Global keyboard shortcuts (F11 fullscreen, M mute toggle when not typing)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F11") {
+        e.preventDefault();
+        void toggleDesktopFullscreen();
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      const isTyping = tag === "input" || tag === "textarea" || (e.target as HTMLElement | null)?.isContentEditable;
+      if (!isTyping && (e.key === "m" || e.key === "M") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const next = !sfx.isEnabled();
+        sfx.setEnabled(next);
+        setSfxEnabled(next);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -288,6 +390,14 @@ function AppContent() {
         <QuizManager
           lang={lang}
           onHostGame={(quiz) => {
+            if (quiz.id === "general_trivia_2026") {
+              toast.info(
+                lang === "nl"
+                  ? "De standaard voorbeeldquiz kan niet worden gehost."
+                  : "The default sample quiz cannot be hosted."
+              );
+              return;
+            }
             const lastExit = localStorage.getItem("last_session_exit_timestamp");
             const lastStart = localStorage.getItem("last_session_start_timestamp");
             const now = Date.now();
@@ -340,6 +450,37 @@ function AppContent() {
           <IntroPresentation lang={lang} onFinish={() => setShowIntro(false)} />
         )}
       </AnimatePresence>
+
+      {/* Step-by-step visual tutorial */}
+      {showTutorial && (
+        <SeniorTutorial
+          lang={lang}
+          onClose={() => setShowTutorial(false)}
+          onStartJoin={() => {
+            sfx.playSelectAnswer();
+            setMode("join");
+          }}
+        />
+      )}
+
+      {showRecapHistory && (
+        <RecapHistoryModal
+          lang={lang}
+          onClose={() => {
+            setShowRecapHistory(false);
+            setSavedRecapCount(listSavedRecaps().length);
+          }}
+          onChanged={() => setSavedRecapCount(listSavedRecaps().length)}
+        />
+      )}
+
+      {showDesktopModal && (
+        <DesktopControlModal
+          lang={lang}
+          isOffline={isOffline}
+          onClose={() => setShowDesktopModal(false)}
+        />
+      )}
 
       {/* Clean Light Header */}
       <motion.header
@@ -415,6 +556,18 @@ function AppContent() {
           >
             {sfxEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
           </motion.button>
+          {desktopMode && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.88 }}
+              onClick={() => setShowDesktopModal(true)}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-indigo-600 dark:text-sky-300 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              title="Kahoti Desktop"
+              aria-label="Kahoti Desktop"
+            >
+              <Monitor className="w-4 h-4" />
+            </motion.button>
+          )}
         </div>
       </motion.header>
 
@@ -535,19 +688,57 @@ function AppContent() {
               </motion.button>
             </motion.div>
 
-            <motion.button
-              type="button"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, delay: 0.38, ease: smoothEase }}
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => setShowV2Intro(true)}
-              className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/80 dark:bg-slate-900/80 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-sky-300/25 text-slate-700 dark:text-sky-200 text-xs sm:text-sm font-semibold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Play className="w-3.5 h-3.5 fill-current text-indigo-600 dark:text-sky-300" />
-              <span>{lang === "nl" ? "V2 intro afspelen" : "Play V2 intro"}</span>
-            </motion.button>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, delay: 0.34, ease: smoothEase }}
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={() => {
+                  sfx.playSelectAnswer();
+                  setShowTutorial(true);
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-full bg-emerald-600 hover:bg-emerald-700 border border-emerald-700 text-white text-sm sm:text-base font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <HelpCircle className="w-4 h-4 sm:w-5 sm:h-5" />
+                <span>{lang === "nl" ? "Hoe werkt het? (Uitleg)" : "How does it work? (Guide)"}</span>
+              </motion.button>
+
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, delay: 0.38, ease: smoothEase }}
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={() => setShowV2Intro(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-full bg-white/80 dark:bg-slate-900/80 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-sky-300/25 text-slate-700 dark:text-sky-200 text-xs sm:text-sm font-semibold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5 fill-current text-indigo-600 dark:text-sky-300" />
+                <span>{lang === "nl" ? "V2 intro afspelen" : "Play V2 intro"}</span>
+              </motion.button>
+
+              {savedRecapCount > 0 && (
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.45, delay: 0.42, ease: smoothEase }}
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => {
+                    sfx.playSelectAnswer();
+                    setShowRecapHistory(true);
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-full bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-300/80 dark:border-amber-400/40 text-amber-800 dark:text-amber-200 text-xs sm:text-sm font-semibold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <History className="w-3.5 h-3.5" />
+                  <span>{lang === "nl" ? `Eerdere recaps (${savedRecapCount})` : `Past recaps (${savedRecapCount})`}</span>
+                </motion.button>
+              )}
+            </div>
           </div>
 
           {/* Smooth Wave Divider */}
@@ -565,6 +756,19 @@ function AppContent() {
             </svg>
           </div>
         </section>
+
+        {/* Visible Step-by-Step Visual Guide Directly on Landing Page */}
+        <LandingGuideSection
+          lang={lang}
+          onOpenModalTutorial={() => {
+            sfx.playSelectAnswer();
+            setShowTutorial(true);
+          }}
+          onStartJoin={() => {
+            sfx.playSelectAnswer();
+            setMode("join");
+          }}
+        />
 
         {/* Main Content Cards with Scroll-Triggered Staggered Reveals */}
         <section className="py-12 md:py-16 px-6 md:px-12 w-full max-w-6xl mx-auto space-y-8 relative z-10">
@@ -666,6 +870,17 @@ function AppContent() {
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-5 text-sm font-semibold text-slate-600 dark:text-slate-400">
+            <button
+              type="button"
+              onClick={() => setShowTutorial(true)}
+              className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span>{lang === "nl" ? "Uitleg" : "Guide"}</span>
+            </button>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
+              ·
+            </span>
             <motion.button
               type="button"
               whileHover={{ scale: 1.04 }}

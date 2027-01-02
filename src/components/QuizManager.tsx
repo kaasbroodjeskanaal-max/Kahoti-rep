@@ -56,7 +56,7 @@ import {
 } from "lucide-react";
 import { translations } from "../translations";
 import { ImageUploader } from "./ImageUploader";
-import confetti from "canvas-confetti";
+import confetti from "../lib/pixelConfetti";
 import { sfx } from "../soundManager";
 import { toast } from "./Toast";
 
@@ -179,6 +179,9 @@ export const SAMPLE_QUIZ: Quiz = {
   ],
 };
 
+const SAMPLE_QUIZ_DISMISSED_KEY = "sample_quiz_dismissed";
+const isSampleQuiz = (quizId: string) => quizId === SAMPLE_QUIZ.id;
+
 export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizManagerProps) {
   const t = translations[lang];
 
@@ -187,9 +190,11 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
     try {
       const cached = localStorage.getItem("cached_quizzes");
       const parsed = cached ? JSON.parse(cached) : [];
-      return parsed.length > 0 ? parsed : [SAMPLE_QUIZ];
+      if (parsed.length > 0) return parsed;
+      const dismissed = localStorage.getItem(SAMPLE_QUIZ_DISMISSED_KEY) === "true";
+      return dismissed ? [] : [SAMPLE_QUIZ];
     } catch {
-      return [SAMPLE_QUIZ];
+      return [];
     }
   });
 
@@ -332,7 +337,15 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
       });
 
       let sorted = list.sort((a, b) => b.id.localeCompare(a.id));
-      if (sorted.length === 0) {
+      let dismissed = false;
+      try {
+        dismissed = localStorage.getItem(SAMPLE_QUIZ_DISMISSED_KEY) === "true";
+      } catch {
+        dismissed = false;
+      }
+      if (dismissed) {
+        sorted = sorted.filter((q) => q.id !== SAMPLE_QUIZ.id);
+      } else if (sorted.length === 0) {
         sorted = [SAMPLE_QUIZ];
       }
       setQuizzes(sorted);
@@ -768,8 +781,14 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
 
       const existing = quizzes.find((q) => q.id === SAMPLE_QUIZ.id);
       if (existing) {
-        toast.info("De voorbeeldquiz staat al in je lijst! Je kunt hem direct starten.");
+        toast.info("De standaard voorbeeldquiz staat al in je lijst (deze kan niet worden gehost).");
         return;
+      }
+
+      try {
+        localStorage.removeItem(SAMPLE_QUIZ_DISMISSED_KEY);
+      } catch {
+        // ignore storage errors
       }
 
       const uId = await getUserId();
@@ -800,21 +819,52 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
       }).then(({ error }) => {
         if (error) console.warn("Supabase upsert warning:", error);
       });
-      toast.success("Voorbeeldquiz toegevoegd aan jouw overzicht!");
+      toast.success("Standaard voorbeeldquiz toegevoegd! Deze kun je niet hosten, wel bekijken of verwijderen.");
     } catch (e) {
       console.error("Fout bij inladen voorbeeldquiz:", e);
     }
   };
 
   const handleDeleteQuiz = (quizId: string) => {
+    const standardQuiz = isSampleQuiz(quizId);
     toast.confirm({
-      title: "Quiz verwijderen?",
-      message: "Weet je zeker dat je deze quiz wilt verwijderen? Dit kan niet ongedaan worden gemaakt.",
+      title: standardQuiz ? "Standaardquiz verwijderen?" : "Quiz verwijderen?",
+      message: standardQuiz
+        ? "Weet je zeker dat je de standaard voorbeeldquiz wilt verwijderen? Je kunt hem later altijd weer toevoegen."
+        : "Weet je zeker dat je deze quiz wilt verwijderen? Dit kan niet ongedaan worden gemaakt.",
       confirmText: "Verwijderen",
       cancelText: "Annuleren",
       isDestructive: true,
       onConfirm: async () => {
         try {
+          if (standardQuiz) {
+            try {
+              localStorage.setItem(SAMPLE_QUIZ_DISMISSED_KEY, "true");
+            } catch {
+              // ignore storage errors
+            }
+            const remaining = quizzes.filter((q) => q.id !== quizId);
+            setQuizzes(remaining);
+            try {
+              localStorage.setItem("cached_quizzes", JSON.stringify(remaining));
+            } catch (e) {
+              console.error(e);
+            }
+            // Best-effort cleanup in Supabase if it was persisted for this user
+            try {
+              const uId = await getUserId();
+              await supabase
+                .from("quizzes")
+                .delete()
+                .eq("id", quizId)
+                .eq("created_by", uId);
+            } catch (e) {
+              console.warn("Supabase delete warning for sample quiz:", e);
+            }
+            toast.success("Standaard voorbeeldquiz verwijderd.");
+            return;
+          }
+
           const uId = await getUserId();
           const { error } = await supabase
             .from("quizzes")
@@ -1324,6 +1374,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                           : quiz.theme === "neon"
                           ? "from-fuchsia-600 via-purple-600 to-cyan-500"
                           : "from-indigo-600 via-violet-600 to-sky-500";
+                      const isStandard = isSampleQuiz(quiz.id);
                       const estMinutes = Math.max(
                         1,
                         Math.round((quiz.questions?.reduce((sum, q) => sum + (Number(q.timeLimit) || 20), 0) || 0) / 60)
@@ -1372,7 +1423,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                             {/* Card Content */}
                             <div className="p-5">
                               <div className="flex items-start justify-between gap-2 mb-1.5">
-                                <h3 className="text-base font-display font-extrabold text-slate-900 dark:text-white leading-snug line-clamp-1 flex items-center gap-1.5">
+                                <h3 className="text-base font-display font-extrabold text-slate-900 dark:text-white leading-snug line-clamp-1 flex items-center gap-1.5 min-w-0">
                                   <span className="truncate">{cleanTitle}</span>
                                   {isVerified && (
                                     <span
@@ -1383,6 +1434,12 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                                     </span>
                                   )}
                                 </h3>
+                                {isStandard && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 border border-amber-300/80 dark:border-amber-500/40 text-amber-800 dark:text-amber-300 text-[10px] font-extrabold uppercase tracking-wide shrink-0 whitespace-nowrap">
+                                    <Lock className="w-2.5 h-2.5" />
+                                    Standaard
+                                  </span>
+                                )}
                               </div>
 
                               <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 min-h-[34px] mb-4 leading-relaxed">
@@ -1406,15 +1463,29 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
 
                           {/* Card Actions */}
                           <div className="px-4 py-3.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-100 dark:border-white/10 flex items-center gap-2">
-                            <button
-                              id={`btn-host-quiz-${quiz.id}`}
-                              type="button"
-                              onClick={() => onHostGame(quiz)}
-                              className="btn-shimmer flex-1 min-h-[42px] flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 active:scale-[0.98] text-white font-extrabold text-xs shadow-sm shadow-indigo-600/20 transition-transform cursor-pointer"
-                            >
-                              <Play className="w-3.5 h-3.5 fill-current" />
-                              <span>Host</span>
-                            </button>
+                            {isStandard ? (
+                              <button
+                                id={`btn-host-quiz-${quiz.id}`}
+                                type="button"
+                                disabled
+                                aria-disabled="true"
+                                title="De standaard voorbeeldquiz kan niet worden gehost. Dupliceer hem of maak een eigen quiz."
+                                className="flex-1 min-h-[42px] flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-200/80 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700 text-slate-500 dark:text-slate-400 font-extrabold text-xs cursor-not-allowed opacity-85"
+                              >
+                                <Lock className="w-3.5 h-3.5" />
+                                <span>Niet hostbaar</span>
+                              </button>
+                            ) : (
+                              <button
+                                id={`btn-host-quiz-${quiz.id}`}
+                                type="button"
+                                onClick={() => onHostGame(quiz)}
+                                className="btn-shimmer flex-1 min-h-[42px] flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 active:scale-[0.98] text-white font-extrabold text-xs shadow-sm shadow-indigo-600/20 transition-transform cursor-pointer"
+                              >
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                                <span>Host</span>
+                              </button>
+                            )}
 
                             <button
                               id={`btn-edit-quiz-${quiz.id}`}
@@ -1449,7 +1520,7 @@ export default function QuizManager({ lang = "nl", onHostGame, onBack }: QuizMan
                               type="button"
                               onClick={() => handleDeleteQuiz(quiz.id)}
                               className="min-h-[42px] w-[42px] rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-300 dark:hover:border-rose-500/50 transition-colors cursor-pointer flex items-center justify-center shrink-0"
-                              title="Verwijderen"
+                              title={isStandard ? "Standaardquiz verwijderen" : "Verwijderen"}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

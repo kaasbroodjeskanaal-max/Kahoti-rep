@@ -442,6 +442,9 @@ export const KahotiV2Cinematic: React.FC<KahotiV2CinematicProps> = ({
   const onFinishRef = useRef(onFinish);
   onFinishRef.current = onFinish;
 
+  const isAndroid =
+    typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+
   const complete = useCallback(() => {
     if (finishedRef.current) return;
     finishedRef.current = true;
@@ -1123,14 +1126,26 @@ export const KahotiV2Cinematic: React.FC<KahotiV2CinematicProps> = ({
       <div className="absolute inset-0 pixel-scanlines opacity-[0.16] pointer-events-none z-10" />
 
       {/* Top widescreen letterbox bar */}
-      <div className="absolute top-0 inset-x-0 h-[7vh] min-h-[48px] max-h-[68px] bg-black border-b border-white/[0.07] z-40 flex items-center justify-end px-5 sm:px-8">
+      <div
+        className={`absolute top-0 inset-x-0 bg-black border-b border-white/[0.07] z-50 flex items-center justify-end px-4 sm:px-8 pt-[env(safe-area-inset-top)] ${
+          isAndroid ? "min-h-[72px] py-2.5" : "h-[7vh] min-h-[64px] sm:min-h-[52px] max-h-[80px] sm:max-h-[68px]"
+        }`}
+      >
         <button
           type="button"
           onClick={complete}
-          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.15] border border-white/15 text-slate-200 text-xs font-medium tracking-wide transition-colors cursor-pointer whitespace-nowrap"
+          className={`relative pointer-events-auto touch-manipulation inline-flex items-center justify-center rounded-full bg-gradient-to-r from-cyan-300 via-sky-300 to-indigo-300 border-2 border-white/90 text-slate-950 font-extrabold tracking-wide cursor-pointer whitespace-nowrap btn-skip-glow active:scale-95 transition-transform ${
+            isAndroid
+              ? "gap-2.5 px-7 py-3 min-h-[50px] text-base"
+              : "gap-2.5 px-6 py-2.5 min-h-[46px] text-sm sm:gap-2 sm:px-4 sm:py-1.5 sm:min-h-[36px] sm:text-xs"
+          }`}
         >
-          <span>{lang === "nl" ? "Overslaan" : "Skip"}</span>
-          <SkipForward className="w-3.5 h-3.5" />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-1 rounded-full border-2 border-cyan-300/80 animate-skip-glow"
+          />
+          <span className="relative z-10">{lang === "nl" ? "Overslaan" : "Skip"}</span>
+          <SkipForward className={`relative z-10 ${isAndroid ? "w-5 h-5" : "w-4 h-4 sm:w-3.5 sm:h-3.5"}`} />
         </button>
       </div>
 
@@ -1199,10 +1214,12 @@ export const KahotiV2Cinematic: React.FC<KahotiV2CinematicProps> = ({
       )}
 
       {/* Bottom widescreen letterbox bar with subtle progress hairline */}
-      <div className="absolute bottom-0 inset-x-0 h-[7vh] min-h-[48px] max-h-[68px] bg-black border-t border-white/[0.07] z-40 flex items-center justify-end px-5 sm:px-8">
-        <span className="font-mono text-[11px] text-slate-500 whitespace-nowrap">
-          {lang === "nl" ? "Spatie = overslaan" : "Space = skip"}
-        </span>
+      <div className="absolute bottom-0 inset-x-0 h-[7vh] min-h-[48px] max-h-[68px] bg-black border-t border-white/[0.07] z-40 flex items-center justify-end px-5 sm:px-8 pb-[env(safe-area-inset-bottom)]">
+        {!isAndroid && (
+          <span className="hidden sm:inline font-mono text-[11px] text-slate-500 whitespace-nowrap">
+            {lang === "nl" ? "Spatie = overslaan" : "Space = skip"}
+          </span>
+        )}
 
         {/* Thin crisp progress bar */}
         <div className="absolute top-[-1px] left-0 right-0 h-[2px] bg-white/5 pointer-events-none">

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cahoti-pwa-cache-v3';
+const CACHE_NAME = 'cahoti-pwa-cache-v4';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -45,7 +45,10 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/api') || 
     url.pathname.includes('supabase') || 
     url.pathname.startsWith('/rest/v1') || 
-    url.pathname.startsWith('/auth/v1')
+    url.pathname.startsWith('/auth/v1') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/node_modules/')
   ) {
     event.respondWith(fetch(event.request));
     return;

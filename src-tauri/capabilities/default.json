@@ -1,0 +1,24 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Strict Tauri v2 capabilities for Kahoti main and beamer windows",
+  "windows": ["main", "beamer"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-show",
+    "core:window:allow-set-focus",
+    "core:window:allow-unminimize",
+    "core:event:allow-listen",
+    "core:event:allow-emit",
+    "notification:default",
+    "dialog:default",
+    "fs:default",
+    "deep-link:default",
+    "opener:default",
+    "window-state:default",
+    "global-shortcut:default",
+    "updater:default"
+  ]
+}
