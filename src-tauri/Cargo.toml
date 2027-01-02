@@ -1,6 +1,6 @@
 [package]
 name = "kahoti-desktop"
-version = "1.0.2"
+version = "1.0.3"
 description = "Kahoti native desktop quiz app for macOS, Windows, and Linux"
 authors = ["Kahoti"]
 edition = "2021"
